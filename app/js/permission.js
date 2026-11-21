@@ -179,28 +179,47 @@ export function canScoreSuggestion(user) {
 export function canResolveSuggestion(user) {
   return isSafetyEnvStaff(user);
 }
-// 模块考核落实单：可见 —— 仅安环部人员与被审核人
+// 模块考核落实单：可见 —— 安环部人员、被审核人、审核员本人（v3.7.42 补审核员）
 export function canViewAssessment(user, a) {
   if (!user) return false;
   if (isSafetyEnvStaff(user)) return true;
-  return (user.name || '') === (a && a.auditedPerson);
+  const name = user.name || '';
+  return name === (a && a.auditedPerson) || name === (a && a.auditor);
 }
 // 发起落实单：安环部人员
 export function canCreateAssessment(user) { return isSafetyEnvStaff(user); }
+// 落实单已闭环判断（云端原始记录无 isClosed getter，按 status 中文值判定）
+export function isClosedAssessment(a) {
+  return !!a && (a.status === '已闭环' || a.status === 'closed');
+}
 // 签字确认（受审核部门认可意见）：被审核人本人
 export function canSignAssessment(user, a) {
-  if (!user || (a && a.isSigned)) return false;
-  return (user.name || '') === (a && a.auditedPerson);
+  if (!user || !a || isClosedAssessment(a)) return false;
+  if (a.accepted != null && a.acceptSignatureUrl) return false; // 已签（对齐 isSigned）
+  return (user.name || '') === a.auditedPerson;
 }
-// 填写纠正措施：被审核人 或 安环部
+// 填写纠正措施 / 提交反馈：被审核人 或 安环部（已闭环锁定）
 export function canFillCorrective(user, a) {
-  if (!user || (a && a.isClosed)) return false;
+  if (!user || isClosedAssessment(a)) return false;
   return isSafetyEnvStaff(user) || (user.name || '') === (a && a.auditedPerson);
 }
-// 审核员意见 / 闭环：安环部 或 审核员本人
+// 通过闭环：安环部 或 审核员本人，且仅「待审核」态（对齐 mgmt_permission v3.7.42）
 export function canReviewAssessment(user, a) {
-  if (!user || (a && a.isClosed)) return false;
-  return isSafetyEnvStaff(user) || (user.name || '') === (a && a.auditor);
+  if (!user || !a || isClosedAssessment(a)) return false;
+  if (a.status !== '待审核' && a.status !== 'pendingReview') return false;
+  return isSafetyEnvStaff(user) || (user.name || '') === a.auditor;
+}
+// 驳回反馈（v3.7.42）：安环部 或 审核员本人，且仅「待审核」态
+export function canRejectAssessment(user, a) {
+  if (!user || !a || isClosedAssessment(a)) return false;
+  if (a.status !== '待审核' && a.status !== 'pendingReview') return false;
+  return isSafetyEnvStaff(user) || (user.name || '') === a.auditor;
+}
+// 重新反馈（v3.7.42）：被审核人本人 或 安环部，且仅「已驳回」态
+export function canResubmitFeedback(user, a) {
+  if (!user || !a) return false;
+  if (a.status !== '已驳回' && a.status !== 'rejected') return false;
+  return isSafetyEnvStaff(user) || (user.name || '') === a.auditedPerson;
 }
 
 // ---------- 消息可见性（dashboard 最新消息，按当前用户过滤） ----------

@@ -27,7 +27,8 @@ const menus = [
   { path: '/hazards', title: '隐患管理', icon: 'Warning' },
   // 仅管理员可见（权限漏洞修复：此前普通用户也能进用户管理改人/审批）
   { path: '/users', title: '用户管理', icon: 'User', adminOnly: true },
-  { path: '/departments', title: '部门/车间', icon: 'OfficeBuilding' },
+  // 部门管理对齐手机端 v3.7.40：仅管理员可见（层级树维护涉及全局组织结构）
+  { path: '/departments', title: '部门/车间', icon: 'OfficeBuilding', adminOnly: true },
   { path: '/messages', title: '消息催办', icon: 'Bell' },
   // 日常管理模块（对齐 APK v3.7.16+）：合理化建议 / AI 隐患识别 / 模块考核落实单
   { path: '/suggestions', title: '合理化建议', icon: 'ChatDotRound' },
@@ -200,6 +201,11 @@ const App = {
         ElementPlus.ElMessage.warning('配置管理仅限管理员使用');
         navigate('/');
       }
+      // 部门管理对齐手机端：仅管理员（菜单已隐藏，这里防手输地址）
+      if (store.user && topPath(p) === '/departments' && !canManageUsers(store.user)) {
+        ElementPlus.ElMessage.warning('部门管理仅限管理员使用');
+        navigate('/');
+      }
     });
     onMounted(async () => {
       console.log('[app] mounted. user=', store.user ? store.user.username : null, 'route=', route.path);
@@ -207,16 +213,14 @@ const App = {
         // 后台预热各集合：之后进入仪表盘/列表页可直接命中本地缓存，无需等待网络。
         // 不 await、失败静默，绝不阻塞首屏。
         api.warmCache();
-        // 登录后先同步一次最新权限（业务类型/科室/角色），避免沿用登录时刻的旧快照
+        // 登录提速（对齐手机端 v3.7.40 并行化）：未读消息 / 最新权限 / 字典三项互不依赖，
+        // 全部并行发出，任一失败只影响自身（各页面自动用内置字典兜底），绝不阻塞首屏。
+        // 此前 unread 拉取被 await，串行阻塞了 syncConfig，弱网下登录后首屏明显变慢。
         syncCurrentUser();
-        try {
-          const r = await api.messages({ read: 'false' });
-          store.unread = r.unread;
-          console.log('[app] unread messages:', r.unread);
-        } catch (e) { console.error('[app] 拉取未读消息失败:', e.message); }
-        // 字典优先于业务数据就位：不 await，让首屏继续渲染，
-        // 取不到时各页面自动用内置字典。
         syncConfig();
+        api.messages({ read: 'false' })
+          .then((r) => { store.unread = r.unread; console.log('[app] unread messages:', r.unread); })
+          .catch((e) => console.error('[app] 拉取未读消息失败:', e.message));
       } else if (route.path !== '/login') {
         navigate('/login');
       }

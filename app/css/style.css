@@ -195,6 +195,8 @@ body {
 .tag-reviewing { color: #fff; background: rgba(167,139,250,.18); border: 1px solid rgba(167,139,250,.45); padding: 2px 10px; border-radius: 20px; font-size: 12px; box-shadow: 0 0 8px rgba(167,139,250,.2); }
 .tag-closed { color: #fff; background: rgba(52,211,153,.18); border: 1px solid rgba(52,211,153,.45); padding: 2px 10px; border-radius: 20px; font-size: 12px; box-shadow: 0 0 8px rgba(52,211,153,.2); }
 .tag-overdue { color: #fff; background: rgba(248,113,113,.18); border: 1px solid rgba(248,113,113,.45); padding: 2px 10px; border-radius: 20px; font-size: 12px; box-shadow: 0 0 8px rgba(248,113,113,.2); }
+/* 落实单「已驳回」状态（v3.7.42 闭环） */
+.tag-rejected { color: #fff; background: rgba(239,68,68,.22); border: 1px solid rgba(239,68,68,.5); padding: 2px 10px; border-radius: 20px; font-size: 12px; box-shadow: 0 0 8px rgba(239,68,68,.25); }
 
 /* 表格横向滚动容器：防止列宽总和超过卡片时出现内容重叠/错位 */
 .table-wrap { width: 100%; overflow-x: auto; min-width: 0; }

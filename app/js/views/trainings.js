@@ -3,8 +3,9 @@ import { store } from '../store.js';
 import { isAdmin, isSafetyEnvStaff } from '../permission.js';
 import {
   QUESTION_TYPES, QUESTION_LEVELS, QUESTION_CATEGORIES, QUESTION_STATUS, PASS_LINE,
-  seedQuestions, mergeQuestions, drawPaper, gradePaper, answerText
+  seedQuestions, moduleSeedQuestions, mergeQuestions, drawPaper, gradePaper, answerText
 } from '../question_bank.js';
+import { generatedQuestions } from '../question_bank_gen.js';
 
 // 安全教育培训（电脑端）
 // 集合 training_resources / training_records 与移动端（env_inspection_v370/lib/models/training.dart）同源共享，
@@ -19,6 +20,15 @@ const { ref, reactive, computed, onMounted, onBeforeUnmount } = Vue;
 const CATEGORY_OPTS = ['政策法规', '事故警示', '高危作业', '应急处置', '职业危害', '综合管理'];
 // 增加「音频」：与移动端 TrainingMedia.audio 对齐，供 URL 自动识别回填使用（纯新增）
 const MEDIA_OPTS = ['文本', '视频', '音频', 'PPT课件', '图文', '文档', '课程'];
+// 培训模块（v1.0.36 对齐移动端 v3.7.39 kTrainingModules）：
+// 资源/学习记录/测验题统一加 module 字段区分；未知/旧数据一律归「安全」，双端口径一致。
+const TRAINING_MODULES = ['安全', '节能', '环保', '碳排放'];
+function trainingModuleOf(s) { return TRAINING_MODULES.indexOf(s) >= 0 ? s : '安全'; }
+// 环保模块专属：外部学习系统入口（对齐移动端 training_screens.dart _kExamSystemUrl/_kSearchSystemUrl）
+const ENV_EXTERNAL_SYSTEMS = [
+  { name: '法典测试系统', desc: '生态环境法典在线练习与测试', url: 'https://www.huanxiaoce.com/fd/exam_practice.html' },
+  { name: '法典检索系统', desc: '生态环境法条全文检索', url: 'https://a8eaf43b939c4637af82b0e3615db686.app.workbuddy.link/' }
+];
 
 // 权威培训资源源索引（v1.0.35 新增，对齐移动端 source_fetcher.dart / resource_discovery.dart）。
 // 名称复用 ../cloudfunction_security/discover_training_resources.mjs 的 TRUSTED_SOURCES，
@@ -38,7 +48,13 @@ const TRUSTED_SOURCES = [
   { name: '浙江省应急管理厅', url: 'http://yjt.zj.gov.cn/', note: '地方厅局 · 浙江' },
   { name: '北京市应急管理局', url: 'https://yjglj.beijing.gov.cn/', note: '地方厅局 · 北京' },
   { name: '上海市应急管理局', url: 'https://yjglj.sh.gov.cn/', note: '地方厅局 · 上海' },
-  { name: '科普中国', url: 'https://cloud.kepuchina.cn/', note: '科普平台 · 安全应急视频' }
+  { name: '科普中国', url: 'https://cloud.kepuchina.cn/', note: '科普平台 · 安全应急视频' },
+  // —— 节能 / 环保 / 碳排放 权威源（v1.0.38 对齐移动端 v3.7.43 resource_discovery） ——
+  { name: '国家发展改革委', url: 'https://www.ndrc.gov.cn/xwdt/spfg/zfzjt/', note: '节能 · 宣传片/法规/课件', module: '节能' },
+  { name: '国家机关事务管理局', url: 'https://www.ggj.gov.cn/tzgg/', note: '节能 · 公共机构节能降碳', module: '节能' },
+  { name: '生态环境部宣传教育产品资源库', url: 'https://www.mee.gov.cn/ywgz/xcjy/xccpzyk/xcp/', note: '环保 · 宣传片/宣教产品', module: '环保' },
+  { name: '全国碳市场信息平台', url: 'https://www.cets.org.cn/', note: '碳排放 · 政策法规/培训动态', module: '碳排放' },
+  { name: '中碳登（全国碳排放权注册登记机构）', url: 'https://www.chinacrc.net.cn/', note: '碳排放 · 碳交易能力建设培训', module: '碳排放' }
 ];
 
 // 按 URL 扩展名推断媒体类型（source_fetcher.dart 的 guessFromUrl 等价实现）。
@@ -61,6 +77,22 @@ function decodeHtmlEntities(s) {
 function hostOf(url) {
   try { return new URL(url).host; } catch (e) { return ''; }
 }
+// 学习页呈现方式分支（v1.0.36 对齐移动端 study_session_screen 修复）：
+// video/audio 直链 → 应用内 HTML5 播放器（不再当网页塞 iframe 被当下载处理）；
+// ppt/pptx/doc/docx 直链 → Office Online 在线预览；其余 → 网页 iframe。
+function studyKindOf(row) {
+  const url = String((row && row.sourceUrl) || '');
+  const mt = (row && row.mediaType) || '';
+  const u = url.toLowerCase().split('?')[0].split('#')[0];
+  const has = (exts) => exts.some((e) => u.endsWith(e));
+  if (mt === '视频' || has(['.mp4', '.m3u8', '.webm', '.mov', '.mkv'])) return 'video';
+  if (mt === '音频' || has(['.mp3', '.m4a', '.wav', '.aac', '.ogg'])) return 'audio';
+  if (has(['.ppt', '.pptx', '.doc', '.docx'])) return 'office';
+  return 'web';
+}
+function officePreviewUrl(url) {
+  return 'https://view.officeapps.live.com/op/view.aspx?src=' + encodeURIComponent(String(url || ''));
+}
 const SOURCE_OPTS = [
   { value: '网络自动搜集', label: '网络自动搜集（政府权威源）' },
   { value: '公司内部', label: '公司内部（云端课件）' }
@@ -81,9 +113,33 @@ export default {
     <h2 class="page-title neon-title">安全教育培训</h2>
     <p class="page-sub">培训资源 · 学习时长（学时台账） · 测试成绩 · 竞赛排名 · 与移动端同源实时同步</p>
 
+    <!-- 培训模块切换条（v1.0.36 对齐移动端：安全/节能/环保/碳排放，旧数据归安全） -->
+    <div class="card" style="display:flex;gap:14px;padding:10px 16px;margin-bottom:12px;align-items:center;flex-wrap:wrap">
+      <span style="font-weight:600">培训模块</span>
+      <el-radio-group v-model="activeModule">
+        <el-radio-button v-for="m in TRAINING_MODULES" :key="m" :label="m">{{ m }}</el-radio-button>
+      </el-radio-group>
+      <span class="hint">资源 / 学习台账 / 测验 / 排名随模块切换；旧数据默认归属「安全」</span>
+    </div>
+
     <el-tabs v-model="tab">
       <!-- 培训资源 -->
       <el-tab-pane label="培训资源" name="res">
+        <!-- 环保模块专属：外部学习系统（对齐移动端 training_screens.dart） -->
+        <div v-if="activeModule==='环保'" class="card" style="margin-bottom:10px;padding:12px 16px">
+          <div style="font-weight:600;margin-bottom:10px">🌐 外部学习系统（生态环境法典）</div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap">
+            <div v-for="s in ENV_EXTERNAL_SYSTEMS" :key="s.url"
+              style="flex:1;min-width:300px;border:1px solid var(--c-border);border-radius:8px;padding:12px 14px;display:flex;align-items:center;gap:10px">
+              <div style="flex:1">
+                <div style="font-weight:600">{{ s.name }}</div>
+                <div style="font-size:12px;color:var(--c-text-soft)">{{ s.desc }}</div>
+              </div>
+              <el-button size="small" type="primary" :icon="Monitor" @click="openExternalSystem(s)">应用内打开</el-button>
+              <el-button size="small" :icon="Link" @click="openRes({ sourceUrl: s.url })">系统浏览器</el-button>
+            </div>
+          </div>
+        </div>
         <div class="toolbar">
           <el-input v-model="kw" placeholder="标题/摘要" clearable style="width:220px" @keyup.enter="loadRes" />
           <el-select v-model="filterCat" placeholder="类别" clearable style="width:140px">
@@ -103,6 +159,7 @@ export default {
         <div class="card" style="min-width:0">
           <el-table :data="viewResources" v-loading="loadingRes" stripe>
             <el-table-column prop="title" label="标题" min-width="200" show-overflow-tooltip />
+            <el-table-column label="模块" width="86" align="center"><template #default="{row}"><el-tag size="small" effect="plain">{{ moduleOf(row.module) }}</el-tag></template></el-table-column>
             <el-table-column prop="category" label="类别" width="110" />
             <el-table-column prop="mediaType" label="形式" width="90" />
             <el-table-column prop="source" label="来源" width="130" />
@@ -182,7 +239,7 @@ export default {
           <el-button type="primary" :icon="EditPen" @click="startQuiz" :loading="quizStarting">
             {{ quizPaper.length ? '重新抽题' : '开始练习（15 题）' }}
           </el-button>
-          <span class="hint">合格线 {{ examPass }} 分（《安全生产法》§25 考核合格方可上岗）· 可用题目 {{ enabledQuestions.length }} 道</span>
+          <span class="hint">合格线 {{ examPass }} 分（《安全生产法》§25 考核合格方可上岗）· 「{{ activeModule }}」模块可用题目 {{ moduleEnabledCount }} 道</span>
         </div>
         <div v-if="quizPaper.length">
           <div class="card quiz-card" v-for="(q,i) in quizPaper" :key="q.id">
@@ -213,7 +270,10 @@ export default {
             </span>
           </div>
         </div>
-        <div v-else class="hint" style="padding:36px 0;text-align:center">点击「开始练习」抽题；优先使用安环部已启用的云端题目，未配置时自动回退内置法规题库。</div>
+        <div v-else class="hint" style="padding:36px 0;text-align:center">
+          点击「开始练习」抽题；优先使用安环部已启用的本模块题目，无启用题时自动回退内置题库
+          （安全=法规种子题，节能/环保/碳排放=内置种子题 + 千题级生成题库），回退按模块过滤防串味。
+        </div>
       </el-tab-pane>
 
       <!-- 题库管理（安环部确认 + 软件自动检索待确认更新） -->
@@ -240,7 +300,7 @@ export default {
         </div>
         <div class="card" style="min-width:0">
           <div class="table-wrap">
-          <el-table :data="viewQuestions" v-loading="bankLoading" stripe size="small" style="min-width:910px">
+          <el-table :data="pagedQuestions" v-loading="bankLoading" stripe size="small" style="min-width:910px">
             <el-table-column label="题干" width="250">
               <template #default="{row}"><span :title="row.stem">{{ row.stem }}</span></template>
             </el-table-column>
@@ -267,8 +327,13 @@ export default {
           </el-table>
           </div>
         </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:10px">
+          <el-pagination layout="total, prev, pager, next" :total="viewQuestions.length"
+            :page-size="50" :current-page="bankPage" @current-change="bankPage = $event" />
+        </div>
         <div class="hint" style="margin-top:8px">
-          题库三态由安环部确认后生效；软件仅按 id 补缺生成「待确认」题目，绝不覆盖或删除已确认题目（《安全生产法》§25 责任清晰、迎检可举证）。
+          题库三态由安环部确认后生效；软件仅按 id 补缺内置种子题（安全=待确认，三模块=免审启用），绝不覆盖或删除已确认题目；
+          千题级生成题（gen_*）仅本地确定性重建、不推云端，安环部可停用（《安全生产法》§25 责任清晰、迎检可举证）。
         </div>
       </el-tab-pane>
     </el-tabs>
@@ -300,6 +365,9 @@ export default {
         <el-form-item label="分类">
           <el-select v-model="qForm.category" style="width:160px"><el-option v-for="c in Q_CATS" :key="c" :label="c" :value="c" /></el-select>
         </el-form-item>
+        <el-form-item label="培训模块" required>
+          <el-select v-model="qForm.module" style="width:160px"><el-option v-for="m in TRAINING_MODULES" :key="m" :label="m" :value="m" /></el-select>
+        </el-form-item>
         <el-form-item label="难度">
           <el-select v-model="qForm.level" style="width:140px"><el-option v-for="l in Q_LEVELS" :key="l" :label="l" :value="l" /></el-select>
         </el-form-item>
@@ -317,6 +385,7 @@ export default {
         <el-form-item label="标题" required><el-input v-model="resForm.title" /></el-form-item>
         <el-form-item label="摘要"><el-input v-model="resForm.summary" type="textarea" :rows="2" /></el-form-item>
         <el-form-item label="类别" required><el-select v-model="resForm.category" style="width:200px"><el-option v-for="c in CATEGORY_OPTS" :key="c" :label="c" :value="c" /></el-select></el-form-item>
+        <el-form-item label="培训模块" required><el-select v-model="resForm.module" style="width:160px"><el-option v-for="m in TRAINING_MODULES" :key="m" :label="m" :value="m" /></el-select></el-form-item>
         <el-form-item label="来源" required><el-select v-model="resForm.source" style="width:240px"><el-option v-for="s in SOURCE_OPTS" :key="s.value" :label="s.label" :value="s.value" /></el-select></el-form-item>
         <el-form-item label="形式" required><el-select v-model="resForm.mediaType" style="width:160px"><el-option v-for="m in MEDIA_OPTS" :key="m" :label="m" :value="m" /></el-select></el-form-item>
         <el-form-item label="链接/URL" required><el-input v-model="resForm.sourceUrl" placeholder="政府权威源外链或内部课件云端URL" /></el-form-item>
@@ -369,16 +438,46 @@ export default {
           <el-button :icon="Link" @click="openStudyExternal">用系统浏览器打开</el-button>
           <span v-if="studyPauseReason" style="color:#f8a978;font-size:12px">{{ studyPauseReason }}</span>
         </div>
-        <el-alert type="warning" :closable="false" style="margin-bottom:10px"
+        <el-alert v-if="studyKind==='web'" type="warning" :closable="false" style="margin-bottom:10px"
           title="内嵌加载说明（降级提示）"
           description="部分政府 / 媒体站点通过 X-Frame-Options 或 CSP frame-ancestors 禁止被 iframe 内嵌；http 资源在 https 页面下也会被浏览器拦截。若下方内容空白，请点「用系统浏览器打开」继续学习，计时仍在本窗口进行。" />
-        <div style="border:1px solid var(--c-border);border-radius:6px;overflow:hidden;background:#fff">
-          <iframe v-if="studyVisible" :src="studyUrl" style="width:100%;height:56vh;border:0" referrerpolicy="no-referrer"></iframe>
+        <el-alert v-if="studyKind==='office'" type="info" :closable="false" style="margin-bottom:10px"
+          title="PPT / Word 在线预览"
+          description="已切换为 Office Online 在线预览；若文档较大加载缓慢或提示无法预览，请点「用系统浏览器打开」。" />
+        <el-alert v-if="studyMediaError && (studyKind==='video'||studyKind==='audio')" type="error" :closable="false" style="margin-bottom:10px"
+          title="媒体加载失败"
+          description="视频/音频直链在本窗口播放失败（格式不支持或源站限制）。请点「用系统浏览器打开」继续学习，计时仍在本窗口进行。" />
+        <div style="border:1px solid var(--c-border);border-radius:6px;overflow:hidden;background:#000">
+          <!-- 直链视频/音频：应用内 HTML5 播放器（v1.0.36 修复：不再按网页塞 iframe 被当下载处理） -->
+          <video v-if="studyKind==='video'" :src="studyUrl" controls controlslist="nodownload"
+            style="width:100%;height:56vh;display:block;background:#000"
+            @error="studyMediaError=true" @play="markStudyInteraction" @timeupdate="markStudyInteraction"></video>
+          <div v-else-if="studyKind==='audio'" style="height:56vh;display:flex;align-items:center;justify-content:center;background:#0f172a">
+            <audio :src="studyUrl" controls style="width:70%"
+              @error="studyMediaError=true" @play="markStudyInteraction" @timeupdate="markStudyInteraction"></audio>
+          </div>
+          <!-- PPT/Word 直链：Office Online 在线预览 -->
+          <iframe v-else-if="studyKind==='office'" :src="officeViewUrl" style="width:100%;height:56vh;border:0;background:#fff" referrerpolicy="no-referrer"></iframe>
+          <!-- 网页类：保持 iframe 内嵌 -->
+          <iframe v-else :src="studyUrl" style="width:100%;height:56vh;border:0;background:#fff" referrerpolicy="no-referrer"></iframe>
         </div>
         <div style="font-size:12px;color:var(--c-text-soft);margin-top:8px;line-height:1.6">
           计时规则：秒级累计前台真实学习时长；切出页面（visibilitychange / 窗口失焦）或 5 分钟无操作自动暂停；单次上限 120 分钟。
         </div>
       </div>
+    </el-dialog>
+
+    <!-- 外部学习系统内嵌（环保模块专属，对齐移动端 ExternalWebViewPage：内嵌 + 刷新 + 浏览器兜底） -->
+    <el-dialog v-model="extVisible" :title="extCurrent ? extCurrent.name : '外部学习系统'" width="1100px" top="3vh" :close-on-click-modal="false">
+      <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px">
+        <el-button size="small" :icon="Refresh" @click="extReloadKey++">刷新</el-button>
+        <el-button size="small" :icon="Link" @click="openRes({ sourceUrl: extCurrent && extCurrent.url })">用系统浏览器打开</el-button>
+        <span class="hint" style="flex:1">{{ extCurrent ? extCurrent.url : '' }}</span>
+      </div>
+      <div style="border:1px solid var(--c-border);border-radius:6px;overflow:hidden;background:#fff">
+        <iframe v-if="extVisible" :key="extReloadKey" :src="extCurrent && extCurrent.url" style="width:100%;height:72vh;border:0"></iframe>
+      </div>
+      <div class="hint" style="margin-top:8px">若站点禁止内嵌导致内容空白，请点「用系统浏览器打开」。</div>
     </el-dialog>
   </div>
   `,
@@ -386,19 +485,20 @@ export default {
     // 与其余视图一致：从 ElementPlus 取 ElMessage（原文件裸用 ElMessage 未解构，
     // 在渲染进程里会 ReferenceError，这里补齐，纯新增修复）。
     const { ElMessage, ElMessageBox } = (typeof ElementPlus !== 'undefined' ? ElementPlus : {});
-    const { Search, Plus, Delete, Link, Refresh, VideoPlay, VideoPause, Timer, EditPen } =
+    const { Search, Plus, Delete, Link, Refresh, VideoPlay, VideoPause, Timer, EditPen, Monitor } =
       (typeof ElementPlusIconsVue !== 'undefined' ? ElementPlusIconsVue : {});
 
     const tab = ref('res');
     const kw = ref('');
     const filterCat = ref('all');
     const filterMedia = ref('all');
+    const activeModule = ref('安全'); // 培训模块切换（v1.0.36）
     const resources = ref([]);
     const loadingRes = ref(false);
     const loadingRec = ref(false);
     const resVisible = ref(false);
     const saving = ref(false);
-    const resForm = reactive({ title: '', summary: '', category: '政策法规', source: '网络自动搜集', mediaType: '文本', sourceUrl: '', durationMin: 15, requiredLevel: '', tags: '' });
+    const resForm = reactive({ title: '', summary: '', category: '政策法规', source: '网络自动搜集', mediaType: '文本', sourceUrl: '', durationMin: 15, requiredLevel: '', tags: '', module: '安全' });
 
     // ---------- 搜索源 ----------
     const sourceVisible = ref(false);
@@ -416,6 +516,13 @@ export default {
     const studyVisible = ref(false);
     const studyRow = ref(null);
     const studyUrl = ref('');
+    const studyKind = ref('web');        // 学习呈现方式：video/audio/office/web（v1.0.36）
+    const studyMediaError = ref(false);  // 直链媒体播放失败标记
+    const officeViewUrl = computed(() => officePreviewUrl(studyUrl.value));
+    // 外部学习系统内嵌（环保模块）
+    const extVisible = ref(false);
+    const extCurrent = ref(null);
+    const extReloadKey = ref(0);
     const studySeconds = ref(0);
     const studyRunning = ref(false);
     const studyPauseReason = ref('');
@@ -430,8 +537,9 @@ export default {
       return p(Math.floor(s / 3600)) + ':' + p(Math.floor((s % 3600) / 60)) + ':' + p(s % 60);
     });
 
-    // 资源展示：服务端已按 关键词/类别 过滤，此处再按 媒体形式 客户端过滤
+    // 资源展示：按 媒体形式 + 培训模块 客户端过滤（module 口径与移动端 trainingModuleOf 一致）
     const viewResources = computed(() => (resources.value || []).filter((r) => {
+      if (trainingModuleOf(r.module) !== activeModule.value) return false;
       if (filterMedia.value === 'all') return true;
       return (r.mediaType || '文本') === filterMedia.value;
     }));
@@ -447,22 +555,32 @@ export default {
     const cloudQuestions = ref([]);
     const qDetecting = ref(false);
 
-    // 内置种子题与云端题目合并：云端同 id 覆盖种子（安环部确认结果优先）
-    const questions = computed(() => mergeQuestions(cloudQuestions.value));
-    const enabledQuestions = computed(() => questions.value.filter((q) => q.status === 'enabled'));
-    const pendingCount = computed(() => questions.value.filter((q) => q.status === 'pending').length);
-    const disabledCount = computed(() => questions.value.filter((q) => q.status === 'disabled').length);
+    // 内置种子题 + 生成题 + 云端题目合并（v1.0.39 对齐手机端 seedItems）：
+    // 云端同 id 覆盖种子/生成题（安环部确认结果优先，含对生成题的停用权）
+    const questions = computed(() => mergeQuestions(cloudQuestions.value, generatedQuestions()));
+    // 按培训模块过滤（旧数据无 module 字段归「安全」，与移动端一致）
+    const moduleQuestions = computed(() => questions.value.filter((q) => trainingModuleOf(q.module) === activeModule.value));
+    const enabledQuestions = computed(() => moduleQuestions.value.filter((q) => q.status === 'enabled'));
+    const moduleEnabledCount = computed(() => enabledQuestions.value.length);
+    const pendingCount = computed(() => moduleQuestions.value.filter((q) => q.status === 'pending').length);
+    const disabledCount = computed(() => moduleQuestions.value.filter((q) => q.status === 'disabled').length);
     const viewQuestions = computed(() => {
       const k = bankKw.value.trim();
-      return questions.value.filter((q) => {
+      return moduleQuestions.value.filter((q) => {
         if (bankFilter.value !== 'all' && (q.status || 'pending') !== bankFilter.value) return false;
         if (k && (String(q.stem || '') + String(q.explain || '') + String(q.sourceRef || '')).indexOf(k) < 0) return false;
         return true;
       });
     });
+    // 千题级列表分页（v1.0.39：生成题 3073 道入库后全量渲染会卡顿，按 50/页切片）
+    const bankPage = ref(1);
+    const BANK_PAGE_SIZE = 50;
+    const pagedQuestions = computed(() =>
+      viewQuestions.value.slice((bankPage.value - 1) * BANK_PAGE_SIZE, bankPage.value * BANK_PAGE_SIZE));
     function questionStatusText(s) { return QUESTION_STATUS[s] || s || '—'; }
 
     async function loadQuestions() {
+      bankPage.value = 1;
       bankLoading.value = true;
       try {
         const r = await api.trainingQuestions({ status: bankFilter.value, keyword: bankKw.value, page: 1, size: 0 });
@@ -482,10 +600,25 @@ export default {
     const quizSubmitting = ref(false);
     const quizResult = reactive({ score: 0, right: 0, total: 0 });
 
+    // v1.0.39 对齐手机端 v3.7.49 examPoolFor：已启用题优先（含安环部停用权）；
+    // 当前模块无启用题时回退内置种子池（安全=法规种子题，三模块=生成题库），
+    // 回退按 module 过滤防串味——只要版本达标，考试页必有题
+    function examPoolFor(module) {
+      const m = trainingModuleOf(module);
+      const enabled = questions.value.filter((q) => q.status === 'enabled' && trainingModuleOf(q.module) === m);
+      if (enabled.length) return enabled;
+      return mergeQuestions([], generatedQuestions()).filter((q) => trainingModuleOf(q.module) === m);
+    }
+
     function startQuiz() {
+      // 全模块兜底后理论必有题；防御性保留空池提示
+      const pool = examPoolFor(activeModule.value);
+      if (!pool.length) {
+        ElMessage.warning('「' + activeModule.value + '」模块暂无可用题目，请先在题库管理补入');
+        return;
+      }
       quizStarting.value = true;
       try {
-        const pool = enabledQuestions.value.length ? enabledQuestions.value : questions.value;
         quizPaper.value = drawPaper(pool, 15);
         quizGraded.value = false;
         quizResult.score = 0; quizResult.right = 0; quizResult.total = quizPaper.value.length;
@@ -516,9 +649,10 @@ export default {
         await api.createTrainingRecord({
           id: 'tr_' + Date.now(),
           type: '考试',
+          module: activeModule.value, // v1.0.36 培训模块（移动端 v3.7.39 同名字段）
           userId: uid, userName: uname,
           personId: uid, personName: uname, deptCode: u.department || '',
-          content: '安全知识练习（' + g.total + ' 题）',
+          content: activeModule.value + '模块知识练习（' + g.total + ' 题）',
           resourceId: '', resourceTitle: '',
           minutes: 0, seconds: 0, mode: 'auto',
           score: g.score,
@@ -559,22 +693,27 @@ export default {
       }
     }
     async function detectQuestionUpdates() {
+      // v1.0.39 对齐手机端 v3.7.46 detectUpdates：候选 = 内置种子题（安全 pending +
+      // 三模块种子 enabled），按 id 补缺推云端；生成题（source=generated，千题级）
+      // 只留本地确定性重建、绝不逐条推云端，安环部停用权由云端覆盖文档保留
       qDetecting.value = true;
       try {
         const exist = new Set((cloudQuestions.value || []).map((q) => String(q.id || q._id)));
-        const fresh = seedQuestions().filter((q) => !exist.has(String(q.id)));
+        const fresh = [...seedQuestions(), ...moduleSeedQuestions()]
+          .filter((q) => !exist.has(String(q.id)));
         let added = 0;
         for (const q of fresh) {
           try {
             await api.createTrainingQuestion(Object.assign({}, q, {
-              status: 'pending', confirmedBy: '', confirmedAt: null,
-              createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+              updatedAt: new Date().toISOString()
             }));
             added++;
           } catch (e) { /* 单条失败不影响其余 */ }
         }
         await loadQuestions();
-        ElMessage.success(added ? ('已生成 ' + added + ' 条待确认题目，请逐条采纳') : '暂未发现新的待确认题目');
+        ElMessage.success(added
+          ? ('已补入 ' + added + ' 条内置题目（按来源免审/待确认），请在列表查看确认状态')
+          : '暂未发现新的待补入题目');
       } catch (e) {
         ElMessage.error('检索失败：' + (e && e.message ? e.message : e));
       } finally {
@@ -584,7 +723,7 @@ export default {
 
     const qFormVisible = ref(false);
     function emptyQForm() {
-      return { cloudId: '', id: '', type: '单选', stem: '', options: ['', '', '', ''], answer: [], category: '通用', level: '基础', explain: '' };
+      return { cloudId: '', id: '', type: '单选', stem: '', options: ['', '', '', ''], answer: [], category: '通用', level: '基础', explain: '', module: '安全' };
     }
     const qForm = reactive(emptyQForm());
     function openQuestionForm(row) {
@@ -592,10 +731,11 @@ export default {
         Object.assign(qForm, {
           cloudId: row.cloudId || '', id: row.id || '', type: row.type || '单选', stem: row.stem || '',
           options: (row.options || []).slice(), answer: (row.answer || []).slice(),
-          category: row.category || '通用', level: row.level || '基础', explain: row.explain || ''
+          category: row.category || '通用', level: row.level || '基础', explain: row.explain || '',
+          module: trainingModuleOf(row.module)
         });
       } else {
-        Object.assign(qForm, emptyQForm(), { id: 'q_' + Date.now() });
+        Object.assign(qForm, emptyQForm(), { id: 'q_' + Date.now(), module: activeModule.value });
       }
       qFormVisible.value = true;
     }
@@ -622,6 +762,7 @@ export default {
           id: qForm.id, version: 1, type: qForm.type, stem: qForm.stem.trim(),
           options: opts, answer: qForm.answer.slice().sort(),
           explain: qForm.explain.trim(), category: qForm.category, level: qForm.level,
+          module: trainingModuleOf(qForm.module), // v1.0.36 培训模块
           jobTags: [], workshopTags: [], source: 'anbu', sourceRef: qForm.explain.trim(), sourceUrl: '',
           status: qForm.cloudId ? (questions.value.find((x) => x.id === qForm.id) || {}).status || 'pending' : 'pending',
           confirmedBy: qForm.cloudId ? (me.value.name || '') : '',
@@ -646,11 +787,12 @@ export default {
     const annualRequired = computed(() => HOURS_RULES[0].annual); // 高危年度再培训学时
     const hoursBasisText = computed(() => HOURS_RULES.map((r) => r.role + '：年再训≥' + r.annual + '学时（' + r.basis + '）').join('；'));
 
-    // 学习时长：按人聚合学习分钟（type=学习）
+    // 学习时长：按人聚合学习分钟（type=学习），随培训模块过滤（旧记录归「安全」）
     const studyStats = computed(() => {
       const map = {};
       (records.value || []).forEach((r) => {
         if (r.type !== '学习') return;
+        if (trainingModuleOf(r.module) !== activeModule.value) return;
         const k = r.personId || r.personName;
         if (!map[k]) map[k] = { personId: k, personName: r.personName, deptCode: r.deptCode, studyMinutes: 0 };
         map[k].studyMinutes += Number(r.minutes) || 0;
@@ -662,13 +804,14 @@ export default {
     });
     // 测试成绩
     const examRows = computed(() => (records.value || [])
-      .filter((r) => r.type === '考试')
+      .filter((r) => r.type === '考试' && trainingModuleOf(r.module) === activeModule.value)
       .map((r) => Object.assign({}, r, { passed: Number(r.score) >= examPass }))
       .sort((a, b) => fmtDate(b.at).localeCompare(fmtDate(a.at))));
-    // 竞赛排名：积分 = 学习分钟 + 最高合格考试成绩 + 竞赛得分
+    // 竞赛排名：积分 = 学习分钟 + 最高合格考试成绩 + 竞赛得分（随模块过滤）
     const ranking = computed(() => {
       const map = {};
       (records.value || []).forEach((r) => {
+        if (trainingModuleOf(r.module) !== activeModule.value) return;
         const k = r.personId || r.personName;
         if (!map[k]) map[k] = { personId: k, personName: r.personName, deptCode: r.deptCode, studyMinutes: 0, bestExamScore: 0, contestScore: 0 };
         const m = map[k];
@@ -713,17 +856,24 @@ export default {
       } catch (e) { ElMessage.error(e.message || '删除失败'); }
     }
     function openCreateRes() {
-      Object.assign(resForm, { title: '', summary: '', category: '政策法规', source: '网络自动搜集', mediaType: '文本', sourceUrl: '', durationMin: 15, requiredLevel: '', tags: '' });
+      Object.assign(resForm, { title: '', summary: '', category: '政策法规', source: '网络自动搜集', mediaType: '文本', sourceUrl: '', durationMin: 15, requiredLevel: '', tags: '', module: activeModule.value });
       resVisible.value = true;
     }
     async function submitRes() {
       if (!resForm.title || !resForm.sourceUrl) { ElMessage.warning('请填写标题与链接'); return; }
+      // URL 去重（v1.0.38 对齐移动端）：同一模块内相同外链只保留一条，避免双端同步后重复
+      const normUrl = (u) => { let s = String(u || '').trim().toLowerCase(); while (s.length > 1 && s.endsWith('/')) s = s.slice(0, -1); return s; };
+      const mod = trainingModuleOf(resForm.module || activeModule.value);
+      const fp = mod + '|' + normUrl(resForm.sourceUrl);
+      const dup = (resources.value || []).find((r) => trainingModuleOf(r.module) + '|' + normUrl(r.sourceUrl) === fp);
+      if (dup) { ElMessage.warning('该模块下已存在相同链接的资源：' + (dup.title || '') + '，请勿重复添加'); return; }
       saving.value = true;
       try {
         const now = new Date().toISOString();
         const payload = {
           title: resForm.title, summary: resForm.summary, category: resForm.category, source: resForm.source,
           mediaType: resForm.mediaType,
+          module: mod, // v1.0.38：新增资源落当前培训模块，双端 module 口径一致
           sourceUrl: resForm.sourceUrl, durationMin: Number(resForm.durationMin) || 15,
           tags: String(resForm.tags || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean),
           requiredLevel: resForm.requiredLevel, status: 'online',
@@ -743,14 +893,15 @@ export default {
       detectUrl.value = '';
       sourceVisible.value = true;
     }
-    // 点选权威源 → 回填 URL / 标题 / 来源，打开「新增资源」表单由用户确认保存
+    // 点选权威源 → 回填 URL / 标题 / 来源 / 模块，打开「新增资源」表单由用户确认保存
     function pickSource(s) {
       Object.assign(resForm, {
-        title: s.name + ' · 安全培训资源',
+        title: s.name + ' · ' + (s.module || activeModule.value) + '培训资源',
         summary: '来源：' + s.name + '（' + s.note + '）',
         source: '网络自动搜集',
         mediaType: '视频',
         category: '综合管理',
+        module: s.module || activeModule.value,
         sourceUrl: s.url
       });
       sourceVisible.value = false;
@@ -795,6 +946,7 @@ export default {
           summary: '来源：' + (hostOf(url) || '外部链接'),
           source: '网络自动搜集',
           mediaType: media,
+          module: activeModule.value,
           sourceUrl: url
         });
         sourceVisible.value = false;
@@ -825,6 +977,8 @@ export default {
       if (!url) { ElMessage.warning('该资源暂无链接'); return; }
       studyRow.value = row;
       studyUrl.value = url;
+      studyKind.value = studyKindOf(row);   // v1.0.36：按媒体类型选择呈现方式
+      studyMediaError.value = false;
       studySeconds.value = 0;
       studyRunning.value = false;
       studyPauseReason.value = '';
@@ -832,8 +986,12 @@ export default {
       studyVisible.value = true;
       startStudy();
     }
-    // 降级备选：站点禁止 iframe 内嵌 / http 资源被拦截时，用系统浏览器打开
+    // 降级备选：站点禁止 iframe 内嵌 / http 资源被拦截 / 媒体播放失败时，用系统浏览器打开
     function openStudyExternal() { if (studyRow.value) openRes(studyRow.value); }
+    // 模板用：module 名归一（与移动端 trainingModuleOf 同语义）
+    function moduleOf(s) { return trainingModuleOf(s); }
+    // 环保模块外部学习系统：应用内 iframe 打开（对齐移动端 ExternalWebViewPage）
+    function openExternalSystem(s) { extCurrent.value = s; extReloadKey.value++; extVisible.value = true; }
 
     // 写学习记录到 training_records：api.createTrainingRecord 内部即 rpc('add', { collection:'training_records', data })。
     // 字段同时满足：① 手机端 TrainingRecord（userId/userName/resourceId/resourceTitle/seconds/mode='auto'/date）；
@@ -850,6 +1008,7 @@ export default {
       const payload = {
         id: 'tr_' + Date.now(),
         type: '学习',
+        module: trainingModuleOf(row.module), // v1.0.36 培训模块（随资源归属；旧资源归安全）
         userId: uid, userName: uname,
         resourceId: String(row._id || row.id || ''), resourceTitle: row.title || '',
         seconds: sec, mode: 'auto', date: now,
@@ -898,17 +1057,20 @@ export default {
 
     return {
       CATEGORY_OPTS, MEDIA_OPTS, SOURCE_OPTS, tab, kw, filterCat, filterMedia, resources, viewResources, loadingRes, loadingRec, resVisible, saving, resForm,
+      TRAINING_MODULES, ENV_EXTERNAL_SYSTEMS, activeModule, moduleOf, moduleEnabledCount,
+      extVisible, extCurrent, extReloadKey, openExternalSystem,
+      studyKind, officeViewUrl, studyMediaError,
       me, canManage, examPass, annualRequired, hoursBasisText, studyStats, examRows, ranking,
       fmtDate, loadRes, openRes, removeRes, openCreateRes, submitRes,
       sourceVisible, sourceKw, filteredSources, detectUrl, detecting, openSource, pickSource, autoDetect,
       studyVisible, studyRow, studyUrl, studySeconds, studyTimeText, studyRunning, studyPauseReason,
       openStudy, startStudy, pauseStudy, endStudy, beforeStudyClose, openStudyExternal, markStudyInteraction,
-      Q_TYPES, Q_LEVELS, Q_CATS, bankFilter, bankKw, bankLoading, viewQuestions, questions,
+      Q_TYPES, Q_LEVELS, Q_CATS, bankFilter, bankKw, bankLoading, viewQuestions, pagedQuestions, bankPage, questions,
       enabledQuestions, pendingCount, disabledCount, questionStatusText, loadQuestions,
       quizPaper, quizGraded, quizStarting, quizSubmitting, quizResult, startQuiz, submitQuiz, answerText,
       qDetecting, detectQuestionUpdates, setQuestionStatus,
       qFormVisible, qForm, openQuestionForm, onQTypeChange, addQOption, removeQOption, saveQuestion,
-      Search, Plus, Delete, Link, Refresh, VideoPlay, VideoPause, Timer, EditPen
+      Search, Plus, Delete, Link, Refresh, VideoPlay, VideoPause, Timer, EditPen, Monitor
     };
   }
 };

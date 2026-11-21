@@ -2,39 +2,90 @@ import { api, STATUS_MAP, SEVERITY_MAP } from '../api.js';
 import { store } from '../store.js';
 import { uploadFiles } from '../image_upload.js';
 import {
-  isAdmin, isSafetyEnvStaff, canViewAssessment, canCreateAssessment, canSignAssessment, canFillCorrective, canReviewAssessment
+  isAdmin, isSafetyEnvStaff, canViewAssessment, canCreateAssessment, canSignAssessment,
+  canFillCorrective, canReviewAssessment, canRejectAssessment, canResubmitFeedback
 } from '../permission.js';
 import { currentDept } from '../dept.js';
 import { deptOf } from '../business.js';
 import { showExportResult } from '../export_utils.js';
 
-// 模块考核落实单：严格对齐 APK（module_assessment.dart）与纸质模板
-//   status：待确认(issued) → 已确认(confirmed) → 整改中(rectifying) → 已闭环(closed)
+// 模块考核落实单：严格对齐 APK（module_assessment.dart v3.7.42）与纸质模板
+//   status 六态：待确认(issued) → 已确认(confirmed) → 整改中(rectifying)
+//              → 提交反馈 → 待审核(pendingReview) → 通过 = 已闭环(closed)
+//                                          → 驳回 = 已驳回(rejected) →（重新反馈，round+1）待审核
 //   nature：一般不符合 / 严重不符合
-//   可见性：安环部 或 被审核人
+//   可见性：安环部 或 被审核人 或 审核员本人
+//   v3.7.42 闭环字段：feedbackRound / feedbackAttachments / rejectionAttachments /
+//     rejectionReasonType / resubmitDeadline / actionHistory / version
+//   驳回说明仅存于 actionHistory.content（无独立 rejectionNote 字段，与手机端一致）
 const BASIS_OPTS = ['GB/T19001-2000 idt ISO9001:2000', '冠洲股份管理模块考核评价标准', '公司、部门制度流程类文件规定', '管理体系程序/文件'];
 const CATEGORY_OPTS = ['安全管理', '环保管理', '节能管理', '工艺管理', '设备管理', '现场管理', '台账记录', '其他'];
 const STATUS_OPTS = [
   { value: '待确认', label: '待确认' },
   { value: '已确认', label: '已确认' },
   { value: '整改中', label: '整改中' },
+  { value: '待审核', label: '待审核' },
+  { value: '已驳回', label: '已驳回' },
   { value: '已闭环', label: '已闭环' }
 ];
+// 驳回原因预置分类（对齐 kAssessmentRejectionReasons）
+const REJECTION_REASONS = [
+  '原因分析不充分，未触及根本原因',
+  '纠正措施不可行 / 无针对性',
+  '完成情况证据不足（需补图片/记录）',
+  '措施与不符合项不匹配',
+  '反馈内容填错 / 非本单内容',
+  '其他（须在说明中补充）'
+];
+// 操作流水类型 → 展示名（对齐 AssessmentActionRecord.type）
+const ACTION_LABELS = {
+  sign: '签字确认', feedback: '提交反馈', feedback_draft: '保存草稿',
+  reject: '驳回反馈', resubmit: '重新反馈', approve: '审核通过'
+};
 
 function statusClass(st) {
   if (st === '已闭环') return 'tag-closed';
+  if (st === '已驳回') return 'tag-rejected';
   if (st === '已确认') return 'tag-pending';
   if (st === '整改中') return 'tag-processing';
-  return 'tag-reviewing';
+  return 'tag-reviewing'; // 待确认 / 待审核
 }
 function fmtDate(v) { return v ? String(v).slice(0, 19).replace('T', ' ') : '—'; }
 function myName() { const u = store.user || {}; return u.name || u.username || ''; }
+// 操作人角色标签（对齐手机端 _roleLabel）
+function roleLabel(u, a) {
+  if (isSafetyEnvStaff(u)) return '安环部';
+  if ((u.name || '') === (a && a.auditor)) return '审核员';
+  if ((u.name || '') === (a && a.auditedPerson)) return '车间';
+  return u.roleName || u.role || '';
+}
+// 构建操作流水（字段与 AssessmentActionRecord.toJson 一致）
+function buildAction(type, u, a, opts) {
+  const o = opts || {};
+  return {
+    actionId: 'act_' + Date.now() + String(Math.floor(Math.random() * 1000)).padStart(3, '0'),
+    type,
+    operatorId: (u && (u._id || u.id)) || '',
+    operatorName: o.operatorName || (u && (u.name || u.username)) || '',
+    operatorRole: roleLabel(u, a),
+    operatorDept: (u && u.department) || '',
+    timestamp: new Date().toISOString(),
+    node: o.node || '',
+    fromStatus: o.from || null,
+    toStatus: o.to || null,
+    content: o.content || '',
+    reasonType: o.reasonType || '',
+    attachments: o.attachments || [],
+    round: o.round != null ? o.round : (Number(a && a.feedbackRound) || 0),
+    statusChanged: !!o.statusChanged
+  };
+}
 
 export default {
   template: `
   <div>
     <h2 class="page-title neon-title">模块考核落实单</h2>
-    <p class="page-sub">管理模块不符合项报告与纠正措施流转 · 签字确认 · 审核闭环 · 与移动端同源</p>
+    <p class="page-sub">管理模块不符合项报告与纠正措施流转 · 签字确认 · 反馈审核（通过/驳回）· 与移动端同源</p>
 
     <div class="toolbar">
       <el-input v-model="kw" placeholder="编号/受审核部门/受审核人" clearable style="width:260px" @keyup.enter="search" />
@@ -56,19 +107,21 @@ export default {
       <div class="table-wrap">
       <el-table :data="list" v-loading="loading" size="default" stripe>
         <el-table-column label="编号" width="170"><template #default="{row}">{{ row.reportNo || row._id }}</template></el-table-column>
-        <el-table-column prop="auditedDept" label="受审核部门" width="130" />
-        <el-table-column prop="auditedPerson" label="受审核人" width="100" />
-        <el-table-column prop="auditor" label="审核员" width="100" />
-        <el-table-column prop="category" label="归纳分类" width="110" />
-        <el-table-column label="性质" width="110"><template #default="{row}">{{ row.nature || '一般不符合' }}</template></el-table-column>
-        <el-table-column label="状态" width="90"><template #default="{row}"><span :class="statusClass(row.status)">{{ row.status || '待确认' }}</span></template></el-table-column>
-        <el-table-column label="创建时间" width="150"><template #default="{row}">{{ fmtDate(row.createdAt) }}</template></el-table-column>
-        <el-table-column label="操作" width="300" fixed="right">
+        <el-table-column prop="auditedDept" label="受审核部门" width="120" />
+        <el-table-column prop="auditedPerson" label="受审核人" width="95" />
+        <el-table-column prop="auditor" label="审核员" width="95" />
+        <el-table-column prop="category" label="归纳分类" width="105" />
+        <el-table-column label="性质" width="105"><template #default="{row}">{{ row.nature || '一般不符合' }}</template></el-table-column>
+        <el-table-column label="状态" width="88"><template #default="{row}"><span :class="statusClass(row.status)">{{ row.status || '待确认' }}</span></template></el-table-column>
+        <el-table-column label="轮次" width="64" align="center"><template #default="{row}">{{ row.feedbackRound || 0 }}</template></el-table-column>
+        <el-table-column label="创建时间" width="145"><template #default="{row}">{{ fmtDate(row.createdAt) }}</template></el-table-column>
+        <el-table-column label="操作" width="330" fixed="right">
           <template #default="{row}">
             <el-button text type="primary" :icon="View" @click="openDetail(row)">详情</el-button>
             <el-button v-if="canSignAssessment(me,row)" text type="success" :icon="EditPen" @click="openSign(row)">签字确认</el-button>
-            <el-button v-if="canFillCorrective(me,row)" text type="warning" :icon="Edit" @click="openCorrective(row)">纠正措施</el-button>
-            <el-button v-if="canReviewAssessment(me,row)" text type="danger" :icon="CircleCheck" @click="openReview(row)">审核闭环</el-button>
+            <el-button v-if="canFillCorrective(me,row) && (row.status==='已确认'||row.status==='整改中')" text type="warning" :icon="Edit" @click="openCorrective(row)">纠正措施</el-button>
+            <el-button v-if="canResubmitFeedback(me,row)" text type="warning" :icon="RefreshRight" @click="openResubmit(row)">重新反馈</el-button>
+            <el-button v-if="canReviewAssessment(me,row)" text type="danger" :icon="CircleCheck" @click="openReview(row)">审核</el-button>
             <el-button v-if="isAdmin(me) || isSafetyEnvStaff(me)" text type="danger" :icon="Delete" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -79,7 +132,7 @@ export default {
       </div>
     </div>
 
-    <!-- 详情：报告单 + 纠正措施表 -->
+    <!-- 详情：报告单 + 纠正措施表 + 操作记录 -->
     <el-dialog v-model="detailVisible" width="880px" top="4vh" :close-on-click-modal="false">
       <template #header>
         <div style="display:flex;align-items:center;gap:10px">
@@ -111,19 +164,54 @@ export default {
           <span v-if="canSignAssessment(me,current)"><el-button size="small" type="success" :icon="EditPen" @click="openSign(current)">签字确认</el-button></span>
         </div>
 
-        <h3 style="color:#fff;margin:4px 0 10px">二、管理模块纠正措施表</h3>
+        <h3 style="color:#fff;margin:4px 0 10px">二、管理模块纠正措施表<span style="font-size:12px;color:var(--c-text-soft);margin-left:10px">当前第 {{ current.feedbackRound || 0 }} 轮反馈 · 状态：{{ current.status || '待确认' }}</span></h3>
         <el-descriptions :column="1" border size="small">
           <el-descriptions-item label="不符合项原因分析">{{ current.causeAnalysis || '—' }}</el-descriptions-item>
           <el-descriptions-item label="纠正措施">{{ current.correctiveActions || '—' }}</el-descriptions-item>
           <el-descriptions-item label="纠正措施完成情况">{{ current.completionStatus || '—' }}</el-descriptions-item>
+          <el-descriptions-item v-if="(current.feedbackAttachments||[]).length" label="反馈附件">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <el-image v-for="(u,i) in current.feedbackAttachments" :key="i" :src="u" :preview-src-list="current.feedbackAttachments" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
+            </div>
+          </el-descriptions-item>
           <el-descriptions-item label="审核员意见">{{ current.auditorOpinion || '—' }}</el-descriptions-item>
+          <el-descriptions-item v-if="current.rejectionReasonType" label="最新驳回原因">
+            <span style="color:#f87171">{{ current.rejectionReasonType }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="(current.rejectionAttachments||[]).length" label="驳回附件">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <el-image v-for="(u,i) in current.rejectionAttachments" :key="i" :src="u" :preview-src-list="current.rejectionAttachments" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
+            </div>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="current.resubmitDeadline" label="重新反馈期限">{{ fmtDate(current.resubmitDeadline) }}</el-descriptions-item>
           <el-descriptions-item v-if="current.correctiveFilledBy" label="填写人/时间">{{ current.correctiveFilledBy }} · {{ fmtDate(current.correctiveFilledAt) }}</el-descriptions-item>
         </el-descriptions>
         <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
-          <el-button v-if="canFillCorrective(me,current)" type="warning" :icon="Edit" @click="openCorrective(current)">填写纠正措施</el-button>
-          <el-button v-if="canReviewAssessment(me,current)" type="danger" :icon="CircleCheck" @click="openReview(current)">审核并闭环</el-button>
+          <el-button v-if="canFillCorrective(me,current) && (current.status==='已确认'||current.status==='整改中')" type="warning" :icon="Edit" @click="openCorrective(current)">填写纠正措施</el-button>
+          <el-button v-if="canResubmitFeedback(me,current)" type="warning" :icon="RefreshRight" @click="openResubmit(current)">重新反馈</el-button>
+          <el-button v-if="canReviewAssessment(me,current)" type="danger" :icon="CircleCheck" @click="openReview(current)">审核（通过 / 驳回）</el-button>
           <el-button :icon="Printer" @click="exportPdfOne(current)">导出本单PDF</el-button>
         </div>
+
+        <h3 style="color:#fff;margin:18px 0 10px">三、操作记录</h3>
+        <el-timeline v-if="(current.actionHistory||[]).length" style="padding-left:6px">
+          <el-timeline-item v-for="(h,i) in current.actionHistory" :key="h.actionId || i"
+                            :timestamp="fmtDate(h.timestamp)" :type="timelineType(h.type)" placement="top">
+            <div style="color:#fff;font-size:13px">
+              <b>{{ actionLabel(h.type) }}</b>
+              <span v-if="h.round != null" style="color:var(--c-text-soft)"> · 第 {{ h.round }} 轮</span>
+              <span v-if="h.statusChanged && h.fromStatus && h.toStatus" style="color:var(--c-text-soft)">（{{ h.fromStatus }} → {{ h.toStatus }}）</span>
+            </div>
+            <div style="color:var(--c-text-soft);font-size:12px;margin-top:2px">
+              {{ h.operatorName || '—' }}<span v-if="h.operatorRole">（{{ h.operatorRole }}）</span><span v-if="h.reasonType" style="color:#fbbf24"> · 驳回原因：{{ h.reasonType }}</span>
+            </div>
+            <div v-if="h.content" style="color:var(--c-text-soft);font-size:12px;white-space:pre-wrap;margin-top:2px;line-height:1.5">{{ h.content }}</div>
+            <div v-if="(h.attachments||[]).length" style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
+              <el-image v-for="(u,j) in h.attachments" :key="j" :src="u" :preview-src-list="h.attachments" :initial-index="j" style="width:54px;height:54px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
+            </div>
+          </el-timeline-item>
+        </el-timeline>
+        <div v-else style="color:var(--c-text-soft);font-size:12px">暂无操作记录（历史单据未记录流水，后续操作自动补记）</div>
       </div>
       <template #footer>
         <el-button @click="detailVisible=false"><ArrowLeft style="width:14px;height:14px;margin-right:4px" />返 回</el-button>
@@ -149,28 +237,71 @@ export default {
       </template>
     </el-dialog>
 
-    <!-- 纠正措施 -->
-    <el-dialog v-model="corrVisible" title="填写纠正措施" width="620px" :close-on-click-modal="false">
+    <!-- 纠正措施（保存草稿 / 提交反馈）与重新反馈共用 -->
+    <el-dialog v-model="fbVisible" :title="fbMode==='resubmit' ? ('重新反馈（第 ' + ((current && current.feedbackRound || 0) + 1) + ' 轮）') : '填写纠正措施'" width="640px" :close-on-click-modal="false">
+      <el-alert v-if="fbMode==='resubmit' && current && current.rejectionReasonType" type="warning" :closable="false" style="margin-bottom:12px"
+                :title="'驳回原因：' + current.rejectionReasonType" :description="lastRejectionNote" />
       <el-form label-width="120px">
-        <el-form-item label="原因分析" required><el-input v-model="corrForm.causeAnalysis" type="textarea" :rows="3" /></el-form-item>
-        <el-form-item label="纠正措施" required><el-input v-model="corrForm.correctiveActions" type="textarea" :rows="3" /></el-form-item>
-        <el-form-item label="完成情况"><el-input v-model="corrForm.completionStatus" type="textarea" :rows="2" /></el-form-item>
-        <el-form-item label="审核员意见"><el-input v-model="corrForm.auditorOpinion" type="textarea" :rows="2" /></el-form-item>
+        <el-form-item label="原因分析" required><el-input v-model="fbForm.causeAnalysis" type="textarea" :rows="3" placeholder="不少于5个字" /></el-form-item>
+        <el-form-item label="纠正措施" required><el-input v-model="fbForm.correctiveActions" type="textarea" :rows="3" placeholder="不少于5个字" /></el-form-item>
+        <el-form-item label="完成情况" required><el-input v-model="fbForm.completionStatus" type="textarea" :rows="2" placeholder="提交反馈时必填" /></el-form-item>
+        <el-form-item label="反馈附件">
+          <input type="file" multiple accept="image/*" @change="onFbUpload" :disabled="uploading" />
+          <div v-if="uploading" style="color:var(--c-text-soft);font-size:12px;margin-top:4px">上传中...</div>
+          <div v-if="fbForm.attachments.length" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+            <el-image v-for="(u,i) in fbForm.attachments" :key="i" :src="u" :preview-src-list="fbForm.attachments" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
+          </div>
+        </el-form-item>
+        <el-form-item v-if="fbMode==='draft'" label="审核员意见"><el-input v-model="fbForm.auditorOpinion" type="textarea" :rows="2" /></el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="corrVisible=false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="submitCorr">保存并进入整改中</el-button>
+        <el-button @click="fbVisible=false">取消</el-button>
+        <el-button v-if="fbMode==='draft'" :loading="saving" @click="submitFeedback(false)">保存草稿</el-button>
+        <el-button type="primary" :loading="saving" @click="submitFeedback(true)">
+          {{ fbMode==='resubmit' ? '提交重新反馈' : '提交反馈（进入待审核）' }}
+        </el-button>
       </template>
     </el-dialog>
 
-    <!-- 审核闭环 -->
-    <el-dialog v-model="reviewVisible" title="审核员意见 / 闭环" width="520px" :close-on-click-modal="false">
-      <el-form label-width="100px">
-        <el-form-item label="审核员意见" required><el-input v-model="reviewForm.opinion" type="textarea" :rows="3" /></el-form-item>
+    <!-- 审核（通过闭环 / 驳回反馈） -->
+    <el-dialog v-model="reviewVisible" title="审核反馈" width="560px" :close-on-click-modal="false">
+      <el-form label-width="110px">
+        <el-form-item label="审核结论" required>
+          <el-radio-group v-model="reviewForm.approve">
+            <el-radio-button :label="true">通过闭环</el-radio-button>
+            <el-radio-button :label="false">驳回反馈</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <template v-if="reviewForm.approve">
+          <el-form-item label="审核员意见"><el-input v-model="reviewForm.opinion" type="textarea" :rows="3" placeholder="可空" /></el-form-item>
+        </template>
+        <template v-else>
+          <el-form-item label="驳回原因" required>
+            <el-select v-model="reviewForm.reasonType" placeholder="请选择驳回原因分类" style="width:100%">
+              <el-option v-for="r in REJECTION_REASONS" :key="r" :label="r" :value="r" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="驳回说明" required>
+            <el-input v-model="reviewForm.note" type="textarea" :rows="3" maxlength="500" show-word-limit placeholder="不少于10个字；选「其他」必须在此补充说明" />
+            <div style="font-size:12px;color:var(--c-text-soft);margin-top:2px">已输入 {{ (reviewForm.note||'').length }} 字（至少 10 字）</div>
+          </el-form-item>
+          <el-form-item label="佐证附件">
+            <input type="file" multiple accept="image/*" @change="onRejectUpload" :disabled="uploading" />
+            <div v-if="uploading" style="color:var(--c-text-soft);font-size:12px;margin-top:4px">上传中...</div>
+            <div v-if="reviewForm.attachments.length" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+              <el-image v-for="(u,i) in reviewForm.attachments" :key="i" :src="u" :preview-src-list="reviewForm.attachments" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
+            </div>
+            <div style="font-size:12px;color:var(--c-text-soft)">驳回原因为「证据不足」类时必须上传佐证附件</div>
+          </el-form-item>
+          <el-form-item label="重新反馈期限">
+            <el-date-picker v-model="reviewForm.deadline" type="date" value-format="YYYY-MM-DD" placeholder="可空，留空沿用原反馈期限" style="width:100%" />
+          </el-form-item>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="reviewVisible=false">取消</el-button>
-        <el-button type="danger" :loading="saving" @click="submitReview">确认闭环</el-button>
+        <el-button v-if="reviewForm.approve" type="success" :loading="saving" @click="submitReview(true)">确认通过并闭环</el-button>
+        <el-button v-else type="danger" :loading="saving" @click="submitReview(false)">确认驳回</el-button>
       </template>
     </el-dialog>
 
@@ -200,7 +331,7 @@ export default {
   setup() {
     const { ref, reactive, onMounted, watch, computed } = Vue;
     const { ElMessage } = ElementPlus;
-    const { Search, Refresh, Plus, View, Printer, Download, ArrowLeft, Edit, Delete, EditPen, CircleCheck } = ElementPlusIconsVue;
+    const { Search, Refresh, RefreshRight, Plus, View, Printer, Download, ArrowLeft, Edit, Delete, EditPen, CircleCheck } = ElementPlusIconsVue;
 
     const me = computed(() => store.user || {});
     const list = ref([]);
@@ -219,25 +350,34 @@ export default {
     const current = ref(null);
     const signVisible = ref(false);
     const signForm = reactive({ accepted: true, name: '', url: '' });
-    const corrVisible = ref(false);
-    const corrForm = reactive({ causeAnalysis: '', correctiveActions: '', completionStatus: '', auditorOpinion: '' });
+    // 纠正措施/反馈弹窗：fbMode = draft（草稿+提交） | resubmit（已驳回重新反馈）
+    const fbVisible = ref(false);
+    const fbMode = ref('draft');
+    const fbForm = reactive({ causeAnalysis: '', correctiveActions: '', completionStatus: '', auditorOpinion: '', attachments: [] });
     const reviewVisible = ref(false);
-    const reviewForm = reactive({ opinion: '' });
+    const reviewForm = reactive({ approve: true, opinion: '', reasonType: '', note: '', attachments: [], deadline: '' });
     const createVisible = ref(false);
     const form = reactive({
       reportNo: '', auditedDept: '', auditedPerson: '', auditor: '', participants: '',
       nature: '一般不符合', basis: [], basisOther: '', category: '其他', feedbackDays: 7, statement: ''
     });
 
+    // 详情弹窗里展示最近一条驳回流水内容（驳回说明仅存于 actionHistory.content）
+    const lastRejectionNote = computed(() => {
+      const hist = (current.value && current.value.actionHistory) || [];
+      const r = [...hist].reverse().find(x => x.type === 'reject');
+      return r ? (r.content || '—') : '';
+    });
+
     function closeTopDialog() {
       if (detailVisible.value) { detailVisible.value = false; return true; }
       if (signVisible.value) { signVisible.value = false; return true; }
-      if (corrVisible.value) { corrVisible.value = false; return true; }
+      if (fbVisible.value) { fbVisible.value = false; return true; }
       if (reviewVisible.value) { reviewVisible.value = false; return true; }
       if (createVisible.value) { createVisible.value = false; return true; }
       return false;
     }
-    watch([detailVisible, signVisible, corrVisible, reviewVisible, createVisible], (vals) => {
+    watch([detailVisible, signVisible, fbVisible, reviewVisible, createVisible], (vals) => {
       store.backHandler = vals.some(v => v) ? closeTopDialog : null;
     });
 
@@ -266,6 +406,7 @@ export default {
       detailVisible.value = true;
     }
 
+    // ---------- 签字确认（写 sign 流水，对齐手机端 sign()） ----------
     function openSign(row) {
       current.value = row;
       signForm.accepted = true;
@@ -289,18 +430,25 @@ export default {
       try {
         const row = current.value;
         const id = row._id || row.id;
+        const now = new Date().toISOString();
+        const from = row.status || '待确认';
+        const hist = Array.isArray(row.actionHistory) ? row.actionHistory.slice() : [];
         const update = {
           accepted: signForm.accepted,
           acceptSignatureName: signForm.name,
           acceptSignatureUrl: signForm.url || '',
-          acceptSignedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
+          acceptSignedAt: now,
+          status: '已确认',
+          actionHistory: [...hist, buildAction('sign', me.value, row, {
+            operatorName: signForm.name,
+            node: '已确认', from, to: '已确认',
+            content: signForm.accepted ? '签字确认：同意' : '签字确认：不同意',
+            attachments: signForm.url ? [signForm.url] : [],
+            round: Number(row.feedbackRound) || 0, statusChanged: true
+          })],
+          updatedAt: now
         };
-        // 受审核人签字后状态由「待确认」推进到「已确认」（若当前为待确认）
-        if ((row.status || '待确认') === '待确认') update.status = '已确认';
         await api.updateAssessment(id, update);
-        Object.assign(row, update);
-        if (current.value) Object.assign(current.value, update);
         signVisible.value = false;
         ElMessage.success('签字已确认');
         load();
@@ -308,61 +456,164 @@ export default {
       finally { saving.value = false; }
     }
 
+    // ---------- 纠正措施：草稿 / 提交反馈 / 重新反馈（对齐 saveCorrective + resubmitFeedback） ----------
     function openCorrective(row) {
       current.value = row;
-      corrForm.causeAnalysis = row.causeAnalysis || '';
-      corrForm.correctiveActions = row.correctiveActions || '';
-      corrForm.completionStatus = row.completionStatus || '';
-      corrForm.auditorOpinion = row.auditorOpinion || '';
-      corrVisible.value = true;
+      fbMode.value = 'draft';
+      Object.assign(fbForm, {
+        causeAnalysis: row.causeAnalysis || '', correctiveActions: row.correctiveActions || '',
+        completionStatus: row.completionStatus || '', auditorOpinion: row.auditorOpinion || '',
+        attachments: Array.isArray(row.feedbackAttachments) ? row.feedbackAttachments.slice() : []
+      });
+      fbVisible.value = true;
     }
-    async function submitCorr() {
-      if (!corrForm.causeAnalysis || !corrForm.correctiveActions) { ElMessage.warning('请填写原因分析与纠正措施'); return; }
+    function openResubmit(row) {
+      current.value = row;
+      fbMode.value = 'resubmit';
+      Object.assign(fbForm, {
+        causeAnalysis: row.causeAnalysis || '', correctiveActions: row.correctiveActions || '',
+        completionStatus: row.completionStatus || '', auditorOpinion: row.auditorOpinion || '',
+        attachments: []
+      });
+      fbVisible.value = true;
+    }
+    async function onFbUpload(e) {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      uploading.value = true;
+      try {
+        const urls = await uploadFiles(files, api, { targetKb: 60, maxFiles: 9 });
+        fbForm.attachments = [...fbForm.attachments, ...urls].slice(0, 9);
+        ElMessage.success('附件已上传');
+      } catch (err) { ElMessage.error(err.message); }
+      finally { uploading.value = false; e.target.value = ''; }
+    }
+    async function submitFeedback(submit) {
+      const row = current.value;
+      if (!row) return;
+      const cause = (fbForm.causeAnalysis || '').trim();
+      const actions = (fbForm.correctiveActions || '').trim();
+      const completion = (fbForm.completionStatus || '').trim();
+      if (submit && (cause.length < 5 || actions.length < 5 || !completion)) {
+        ElMessage.warning('请完整填写原因分析、纠正措施（各不少于5字）与完成情况');
+        return;
+      }
+      const resubmit = fbMode.value === 'resubmit';
+      if (submit && resubmit && !canResubmitFeedback(me.value, row)) { ElMessage.error('仅被审核人本人/安环部可在已驳回状态下重新反馈'); return; }
+      if (submit && !resubmit && !(row.status === '已确认' || row.status === '整改中')) { ElMessage.error('仅已确认/整改中状态可提交反馈'); return; }
       saving.value = true;
       try {
-        const row = current.value;
         const id = row._id || row.id;
-        const update = {
-          causeAnalysis: corrForm.causeAnalysis,
-          correctiveActions: corrForm.correctiveActions,
-          completionStatus: corrForm.completionStatus,
-          auditorOpinion: corrForm.auditorOpinion,
-          correctiveFilledBy: myName(),
-          correctiveFilledAt: new Date().toISOString(),
-          status: '整改中',
-          updatedAt: new Date().toISOString()
-        };
+        const now = new Date().toISOString();
+        const hist = Array.isArray(row.actionHistory) ? row.actionHistory.slice() : [];
+        const content = '原因分析：' + cause + '；纠正措施：' + actions + '；完成情况：' + completion;
+        let update;
+        if (!submit) {
+          // 草稿：状态仅当完成情况非空时进入整改中；写 feedback_draft 流水（不改状态）
+          update = {
+            causeAnalysis: cause, correctiveActions: actions, completionStatus: completion,
+            auditorOpinion: fbForm.auditorOpinion || '',
+            correctiveFilledBy: myName(), correctiveFilledAt: now,
+            status: completion ? '整改中' : (row.status || '待确认'),
+            actionHistory: [...hist, buildAction('feedback_draft', me.value, row, {
+              node: row.status || '待确认', content,
+              round: Number(row.feedbackRound) || 0, statusChanged: false
+            })],
+            updatedAt: now
+          };
+        } else {
+          const nextRound = (Number(row.feedbackRound) || 0) + 1;
+          update = {
+            causeAnalysis: cause, correctiveActions: actions, completionStatus: completion,
+            correctiveFilledBy: myName(), correctiveFilledAt: now,
+            feedbackAttachments: fbForm.attachments.length ? fbForm.attachments.slice() : (Array.isArray(row.feedbackAttachments) ? row.feedbackAttachments : []),
+            feedbackRound: nextRound,
+            status: '待审核',
+            actionHistory: [...hist, buildAction(resubmit ? 'resubmit' : 'feedback', me.value, row, {
+              node: '待审核', from: resubmit ? '已驳回' : (row.status || '已确认'), to: '待审核',
+              content: resubmit ? ('针对驳回意见重新反馈：' + cause + '；' + actions + '；' + completion) : content,
+              attachments: fbForm.attachments.slice(),
+              round: nextRound, statusChanged: true
+            })],
+            updatedAt: now
+          };
+        }
         await api.updateAssessment(id, update);
-        Object.assign(row, update);
-        if (current.value) Object.assign(current.value, update);
-        corrVisible.value = false;
-        ElMessage.success('纠正措施已保存，进入整改中');
+        fbVisible.value = false;
+        ElMessage.success(!submit ? '草稿已保存' : (resubmit ? '已重新提交，等待审核' : '反馈已提交，进入待审核'));
         load();
       } catch (e) { ElMessage.error(e.message); }
       finally { saving.value = false; }
     }
 
+    // ---------- 审核：通过闭环 / 驳回（对齐 _review，v3.7.42 意见可空） ----------
     function openReview(row) {
       current.value = row;
+      reviewForm.approve = true;
       reviewForm.opinion = row.auditorOpinion || '';
+      reviewForm.reasonType = '';
+      reviewForm.note = '';
+      reviewForm.attachments = [];
+      reviewForm.deadline = '';
       reviewVisible.value = true;
     }
-    async function submitReview() {
-      if (!reviewForm.opinion) { ElMessage.warning('请填写审核员意见'); return; }
+    async function onRejectUpload(e) {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      uploading.value = true;
+      try {
+        const urls = await uploadFiles(files, api, { targetKb: 60, maxFiles: 9 });
+        reviewForm.attachments = [...reviewForm.attachments, ...urls].slice(0, 9);
+        ElMessage.success('附件已上传');
+      } catch (err) { ElMessage.error(err.message); }
+      finally { uploading.value = false; e.target.value = ''; }
+    }
+    async function submitReview(approve) {
+      const row = current.value;
+      if (!row) return;
+      if (approve && !canReviewAssessment(me.value, row)) { ElMessage.error('仅安环部/审核员可在待审核状态通过闭环'); return; }
+      if (!approve && !canRejectAssessment(me.value, row)) { ElMessage.error('仅安环部/审核员可在待审核状态驳回'); return; }
+      const hist = Array.isArray(row.actionHistory) ? row.actionHistory.slice() : [];
+      const now = new Date().toISOString();
+      let update;
+      if (approve) {
+        update = {
+          auditorOpinion: (reviewForm.opinion || '').trim(),
+          rejectionReasonType: '', rejectionAttachments: [], resubmitDeadline: null,
+          status: '已闭环',
+          actionHistory: [...hist, buildAction('approve', me.value, row, {
+            node: '已闭环', from: '待审核', to: '已闭环',
+            content: (reviewForm.opinion || '').trim(),
+            round: Number(row.feedbackRound) || 0, statusChanged: true
+          })],
+          updatedAt: now
+        };
+      } else {
+        const reason = (reviewForm.reasonType || '').trim();
+        const note = (reviewForm.note || '').trim();
+        if (!reason) { ElMessage.warning('请选择驳回原因分类'); return; }
+        if (note.length < 10) { ElMessage.warning('驳回说明不得少于10个字'); return; }
+        if ((reason.indexOf('证据') >= 0 || reason.indexOf('附件') >= 0) && !reviewForm.attachments.length) {
+          ElMessage.warning('该类驳回须上传佐证附件'); return;
+        }
+        update = {
+          rejectionReasonType: reason,
+          rejectionAttachments: reviewForm.attachments.slice(),
+          resubmitDeadline: reviewForm.deadline ? new Date(reviewForm.deadline).toISOString() : null,
+          status: '已驳回',
+          actionHistory: [...hist, buildAction('reject', me.value, row, {
+            node: '已驳回', from: '待审核', to: '已驳回',
+            content: note, reasonType: reason, attachments: reviewForm.attachments.slice(),
+            round: Number(row.feedbackRound) || 0, statusChanged: true
+          })],
+          updatedAt: now
+        };
+      }
       saving.value = true;
       try {
-        const row = current.value;
-        const id = row._id || row.id;
-        const update = {
-          auditorOpinion: reviewForm.opinion,
-          status: '已闭环',
-          updatedAt: new Date().toISOString()
-        };
-        await api.updateAssessment(id, update);
-        Object.assign(row, update);
-        if (current.value) Object.assign(current.value, update);
+        await api.updateAssessment(row._id || row.id, update);
         reviewVisible.value = false;
-        ElMessage.success('已审核并闭环');
+        ElMessage.success(approve ? '已通过并闭环' : '已驳回，等待重新反馈');
         load();
       } catch (e) { ElMessage.error(e.message); }
       finally { saving.value = false; }
@@ -404,8 +655,18 @@ export default {
           accepted: null,
           acceptSignatureName: '',
           acceptSignatureUrl: '',
+          acceptSignedAt: null,
           causeAnalysis: '', correctiveActions: '', completionStatus: '', auditorOpinion: '',
-          correctiveFilledBy: '', createdById: u._id || '', createdByName: u.name || u.username || '',
+          correctiveFilledBy: '', correctiveFilledAt: null,
+          // v3.7.42 闭环字段默认值（与手机端 toJson 序列化对齐）
+          feedbackRound: 0,
+          feedbackAttachments: [],
+          rejectionAttachments: [],
+          rejectionReasonType: '',
+          resubmitDeadline: null,
+          actionHistory: [],
+          version: 1,
+          createdById: u._id || '', createdByName: u.name || u.username || '',
           deptCode: deptOf(currentDept() || 'ENV') || 'JN',
           createdAt: now, updatedAt: now
         });
@@ -428,12 +689,35 @@ export default {
       finally { saving.value = false; }
     }
 
-    // ---------- 导出 PDF（纸质模板） ----------
+    // ---------- 展示辅助 ----------
+    function actionLabel(t) { return ACTION_LABELS[t] || (t || '操作'); }
+    function timelineType(t) {
+      if (t === 'approve' || t === 'sign') return 'success';
+      if (t === 'reject') return 'danger';
+      if (t === 'feedback' || t === 'resubmit') return 'primary';
+      return 'info';
+    }
+
+    // ---------- 导出 PDF（纸质模板 + 闭环信息 + 操作记录） ----------
     function buildAssessmentPdf(a) {
       const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       const row = (k, v) => `<tr><td class="k">${esc(k)}</td><td colspan="3">${esc(v)}</td></tr>`;
       const acceptedText = a.accepted == null ? '待签' : (a.accepted ? '同意' : '不同意');
       const sigImg = a.acceptSignatureUrl ? `<img src="${esc(a.acceptSignatureUrl)}" style="height:48px" />` : (a.acceptSignatureName || '');
+      // v3.7.42 闭环信息
+      let closeRows = '';
+      closeRows += row('反馈轮次', '第 ' + (a.feedbackRound || 0) + ' 轮');
+      if (a.rejectionReasonType) closeRows += row('最新驳回原因', a.rejectionReasonType);
+      if ((a.rejectionAttachments || []).length) closeRows += row('驳回附件', a.rejectionAttachments.join('　'));
+      if (a.resubmitDeadline) closeRows += row('重新反馈期限', String(a.resubmitDeadline).slice(0, 10));
+      // 操作记录（actionHistory）
+      let histHtml = '';
+      const hist = Array.isArray(a.actionHistory) ? a.actionHistory : [];
+      if (hist.length) {
+        const rows = hist.map(h => `<tr><td style="width:130px">${esc(fmtDate(h.timestamp))}</td><td style="width:80px">${esc(ACTION_LABELS[h.type] || h.type)}</td><td style="width:120px">${esc(h.operatorName || '')}${h.operatorRole ? '（' + esc(h.operatorRole) + '）' : ''}</td><td>${esc(h.content || '')}${h.reasonType ? '［驳回原因：' + esc(h.reasonType) + '］' : ''}${(h.attachments || []).length ? '［附件' + h.attachments.length + '张］' : ''}</td></tr>`).join('');
+        histHtml = `<div class="title2">操作记录</div>
+        <table><tr><th style="width:130px">时间</th><th style="width:80px">动作</th><th style="width:120px">操作人</th><th>内容</th></tr>${rows}</table>`;
+      }
       return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8" /><style>
         *{box-sizing:border-box} body{font-family:"Microsoft YaHei","SimSun",sans-serif;color:#1f2d28;margin:18px;font-size:13px}
         h1{font-size:18px;text-align:center;border-bottom:3px solid #1f8a4c;padding-bottom:8px}
@@ -442,7 +726,7 @@ export default {
         td.k{background:#eef6f0;font-weight:bold;width:140px} .title2{font-size:15px;font-weight:bold;margin:10px 0 6px;border-left:4px solid #1f8a4c;padding-left:8px}
       </style></head><body>
         <h1>管理模块检查不符合项报告单</h1>
-        <div class="sub">编号：${esc(a.reportNo)}　｜　归纳分类：${esc(a.category)}</div>
+        <div class="sub">编号：${esc(a.reportNo)}　｜　归纳分类：${esc(a.category)}　｜　状态：${esc(a.status || '待确认')}　｜　第 ${a.feedbackRound || 0} 轮反馈</div>
         <table>
           ${row('受审核部门', a.auditedDept)} ${row('受审核人', a.auditedPerson)}
           ${row('审核员', a.auditor)} ${row('其他参与人员', a.participants)}
@@ -457,8 +741,10 @@ export default {
           <tr><td class="k">纠正措施</td><td colspan="3">${esc(a.correctiveActions)}</td></tr>
           <tr><td class="k">纠正措施完成情况</td><td colspan="3">${esc(a.completionStatus)}</td></tr>
           <tr><td class="k">审核员意见</td><td colspan="3">${esc(a.auditorOpinion)}</td></tr>
+          ${closeRows}
           <tr><td class="k">填写人/时间</td><td colspan="3">${esc(a.correctiveFilledBy || '') + ' ' + esc((a.correctiveFilledAt || '').slice(0,10))}</td></tr>
         </table>
+        ${histHtml}
       </body></html>`;
     }
     async function exportPdfOne(a) {
@@ -468,7 +754,7 @@ export default {
         const html = buildAssessmentPdf(a);
         const defaultName = '落实单_' + (a.reportNo || 'MK') + '.pdf';
         const res = await window.electronAPI.exportPdf({ defaultName, html });
-        await showExportResult(res, { defaultName, html, summary: '模块考核落实单 PDF 已生成（报告单 + 纠正措施表）。' });
+        await showExportResult(res, { defaultName, html, summary: '模块考核落实单 PDF 已生成（报告单 + 纠正措施表 + 操作记录）。' });
       } catch (e) { ElMessage.error(e.message); }
       finally { exporting.value = false; }
     }
@@ -482,7 +768,7 @@ export default {
         const html = all.map(buildAssessmentPdf).join('<div style="page-break-before:always"></div>');
         const defaultName = '模块考核落实单_' + ts() + '.pdf';
         const res = await window.electronAPI.exportPdf({ defaultName, html });
-        await showExportResult(res, { defaultName, html, summary: '已导出 ' + all.length + ' 张落实单 PDF（每张含报告单 + 纠正措施表）。' });
+        await showExportResult(res, { defaultName, html, summary: '已导出 ' + all.length + ' 张落实单 PDF（每张含报告单 + 纠正措施表 + 操作记录）。' });
       } catch (e) { ElMessage.error(e.message); }
       finally { exporting.value = false; }
     }
@@ -494,8 +780,8 @@ export default {
         const r = await api.assessments({ status: filterStatus.value, category: filterCategory.value, keyword: kw.value, page: 1, size: 0 });
         const all = (r.list || []).filter(a => canViewAssessment(me.value, a));
         if (!all.length) { ElMessage.warning('当前筛选无数据可导出'); return; }
-        const headers = ['编号', '受审核部门', '受审核人', '审核员', '归纳分类', '性质', '状态', '认可意见', '创建时间'];
-        const rows = all.map(x => [x.reportNo || x._id, x.auditedDept, x.auditedPerson, x.auditor, x.category, x.nature || '一般不符合', x.status || '待确认', (x.accepted == null ? '待签' : (x.accepted ? '同意' : '不同意')), (x.createdAt || '').slice(0, 10)]);
+        const headers = ['编号', '受审核部门', '受审核人', '审核员', '归纳分类', '性质', '状态', '反馈轮次', '最新驳回原因', '认可意见', '创建时间'];
+        const rows = all.map(x => [x.reportNo || x._id, x.auditedDept, x.auditedPerson, x.auditor, x.category, x.nature || '一般不符合', x.status || '待确认', x.feedbackRound || 0, x.rejectionReasonType || '', (x.accepted == null ? '待签' : (x.accepted ? '同意' : '不同意')), (x.createdAt || '').slice(0, 10)]);
         const ws = window.XLSX.utils.aoa_to_sheet([headers, ...rows]);
         const wb = window.XLSX.utils.book_new();
         window.XLSX.utils.book_append_sheet(wb, ws, '模块考核落实单');
@@ -514,14 +800,20 @@ export default {
     onMounted(load);
 
     return {
-      BASIS_OPTS, CATEGORY_OPTS, STATUS_OPTS, list, total, page, size, loading, kw, filterStatus, filterCategory,
+      BASIS_OPTS, CATEGORY_OPTS, STATUS_OPTS, REJECTION_REASONS,
+      list, total, page, size, loading, kw, filterStatus, filterCategory,
       exporting, uploading, saving, me,
-      canCreateAssessment, canSignAssessment, canFillCorrective, canReviewAssessment, isAdmin, isSafetyEnvStaff,
-      detailVisible, current, signVisible, signForm, corrVisible, corrForm, reviewVisible, reviewForm, createVisible, form,
-      search, reset, onPage, onSize, openDetail, openSign, onSignUpload, submitSign, openCorrective, submitCorr, openReview, submitReview,
+      canCreateAssessment, canSignAssessment, canFillCorrective, canReviewAssessment,
+      canResubmitFeedback, isAdmin, isSafetyEnvStaff,
+      detailVisible, current, signVisible, signForm,
+      fbVisible, fbMode, fbForm, reviewVisible, reviewForm, createVisible, form,
+      lastRejectionNote,
+      search, reset, onPage, onSize, openDetail, openSign, onSignUpload, submitSign,
+      openCorrective, openResubmit, onFbUpload, submitFeedback,
+      openReview, onRejectUpload, submitReview,
       openCreate, save, remove, exportPdf, exportPdfOne, exportExcel,
-      statusClass, fmtDate,
-      Search, Refresh, Plus, View, Printer, Download, ArrowLeft, Edit, Delete, EditPen, CircleCheck, STATUS_MAP, SEVERITY_MAP
+      statusClass, fmtDate, actionLabel, timelineType,
+      Search, Refresh, RefreshRight, Plus, View, Printer, Download, ArrowLeft, Edit, Delete, EditPen, CircleCheck, STATUS_MAP, SEVERITY_MAP
     };
   }
 };

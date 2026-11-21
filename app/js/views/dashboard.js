@@ -452,9 +452,12 @@ export default {
     let allHazards = [];
     function bizFiltered() { return allHazards.filter(h => businessOf(h) === filterBiz.value); }
 
-    // 统计周期：根据所选范围计算 [起始, 结束] 时间戳（含当天 23:59:59）。
+    // 统计周期：根据所选范围计算 [起始, 结束] 时间戳。
     // 「全部」返回 null，表示不做时间过滤（与旧版行为一致）。
-    // 周=近7天、月=近30天、季度=近3个月、年=近12个月，对齐手机端统计页口径。
+    // 自然周期口径，对齐手机端 stats_screen._currentPeriodBounds()（v3.7.39+）：
+    // 本周=本周一 00:00 起、本月=本月 1 日 00:00 起、本季度=季度首月 1 日、本年=1 月 1 日。
+    // 手机端 end 为排他边界（>=start && <end）；此处沿用闭区间过滤（t<=hi），
+    // 故 hi 取「排他 end - 1ms」，两端口径过滤结果一致。
     const timeRange = ref('all');
     const customRange = ref([]);
     const timeLabel = ref('');
@@ -462,11 +465,40 @@ export default {
     function computeRange() {
       const now = new Date();
       if (timeRange.value === 'all') { currentRange = null; timeLabel.value = ''; return; }
-      const startOf = () => { const d = new Date(now); d.setHours(0, 0, 0, 0); return d; };
-      if (timeRange.value === 'week') { const s = startOf(); s.setDate(s.getDate() - 6); currentRange = [s, now]; timeLabel.value = '本周（近 7 天）'; return; }
-      if (timeRange.value === 'month') { const s = startOf(); s.setDate(s.getDate() - 29); currentRange = [s, now]; timeLabel.value = '本月（近 30 天）'; return; }
-      if (timeRange.value === 'quarter') { const s = startOf(); s.setMonth(s.getMonth() - 2); currentRange = [s, now]; timeLabel.value = '本季度（近 3 个月）'; return; }
-      if (timeRange.value === 'year') { const s = startOf(); s.setMonth(s.getMonth() - 11); currentRange = [s, now]; timeLabel.value = '本年（近 12 个月）'; return; }
+      const startOfDay = () => { const d = new Date(now); d.setHours(0, 0, 0, 0); return d; };
+      // 由排他结束边界换算闭区间上界
+      const closedEnd = (exclusiveEnd) => new Date(exclusiveEnd.getTime() - 1);
+      if (timeRange.value === 'week') {
+        const s = startOfDay();
+        const dow = s.getDay(); // 0=周日
+        s.setDate(s.getDate() - (dow === 0 ? 6 : dow - 1)); // 本周一 00:00
+        const e = new Date(s); e.setDate(e.getDate() + 7);   // 下周一（排他）
+        currentRange = [s, closedEnd(e)];
+        timeLabel.value = '本周（周一至今）';
+        return;
+      }
+      if (timeRange.value === 'month') {
+        const s = new Date(now.getFullYear(), now.getMonth(), 1);
+        const e = new Date(now.getFullYear(), now.getMonth() + 1, 1); // 下月 1 日（排他）
+        currentRange = [s, closedEnd(e)];
+        timeLabel.value = '本月（' + (now.getMonth() + 1) + ' 月 1 日至今）';
+        return;
+      }
+      if (timeRange.value === 'quarter') {
+        const qIdx = Math.floor(now.getMonth() / 3); // 0-based：第 1~4 季度 → 0~3
+        const s = new Date(now.getFullYear(), qIdx * 3, 1);
+        const e = new Date(now.getFullYear(), qIdx * 3 + 3, 1); // 下季度首日（排他）
+        currentRange = [s, closedEnd(e)];
+        timeLabel.value = '本季度（第 ' + (qIdx + 1) + ' 季度）';
+        return;
+      }
+      if (timeRange.value === 'year') {
+        const s = new Date(now.getFullYear(), 0, 1);
+        const e = new Date(now.getFullYear() + 1, 0, 1); // 明年 1 月 1 日（排他）
+        currentRange = [s, closedEnd(e)];
+        timeLabel.value = '本年（' + now.getFullYear() + ' 年）';
+        return;
+      }
       if (timeRange.value === 'custom') {
         if (customRange.value && customRange.value.length === 2) {
           const s = new Date(customRange.value[0]); s.setHours(0, 0, 0, 0);

@@ -327,9 +327,14 @@ export const api = {
   },
 
   // ---------- 部门 ----------
+  // 数据契约对齐手机端 department_manage_screen.dart（v3.7.40+）：
+  //   { name, parentId(父部门 _id，空/缺省=根), sort, status('active'/'deleted'),
+  //     createdAt, updatedAt }
+  // 旧数据无 parentId 视为根部门；排序 sort 升序、同名按名称。
   departments: async () => {
     const all = await queryCollection('departments');
-    return all.filter(d => !d.isDeleted);
+    // 软删口径：status==='deleted'（手机端口径）；兼容旧桌面端写入的 isDeleted 标记
+    return all.filter(d => d.status !== 'deleted' && !d.isDeleted);
   },
   createDept: async (d) => {
     const r = await rpc('add', { collection: 'departments', data: d });
@@ -341,10 +346,40 @@ export const api = {
     invalidate(cachePrefix('departments'));
     return r;
   },
+  // 软删字段对齐手机端：status='deleted'（此前用 isDeleted，手机端只认 status，会导致
+  // 桌面端删除的部门在手机端仍显示），并回写 updatedAt
   deleteDept: async (id) => {
-    const r = await rpc('update', { collection: 'departments', query: { _id: id }, data: { isDeleted: true } });
+    const r = await rpc('update', { collection: 'departments', query: { _id: id }, data: { status: 'deleted', updatedAt: new Date().toISOString() } });
     invalidate(cachePrefix('departments'));
     return r;
+  },
+  // 部门改名联动（对齐手机端 v3.7.41 renameDepartment）：把 hazards 集合中
+  // department==oldName 的历史问题批量更新为 newName，保证统计口径一致。
+  // 优先 updateMany 一次改完；云端未部署时降级逐条 update。返回更新条数。
+  syncDeptRename: async (oldName, newName) => {
+    if (!oldName || oldName === newName) return 0;
+    const all = await queryCollection('hazards');
+    const ids = (all || []).filter(h => (h.department || '') === oldName).map(h => h._id);
+    if (!ids.length) return 0;
+    try {
+      await rpc('updateMany', { collection: 'hazards', query: { _id: { $in: ids } }, data: { department: newName } });
+      invalidate(cachePrefix('hazards'));
+      return ids.length;
+    } catch (e) {
+      if (e && e.message && /unknown|未知|updateMany/i.test(e.message)) {
+        let n = 0;
+        const batch = 10;
+        for (let i = 0; i < ids.length; i += batch) {
+          const chunk = ids.slice(i, i + batch);
+          await Promise.all(chunk.map(id =>
+            rpc('update', { collection: 'hazards', query: { _id: id }, data: { department: newName } }).then(() => { n++; }).catch(() => {})
+          ));
+        }
+        invalidate(cachePrefix('hazards'));
+        return n;
+      }
+      throw e;
+    }
   },
 
   // ---------- 隐患 ----------
