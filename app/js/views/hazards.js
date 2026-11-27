@@ -283,6 +283,15 @@ export default {
           </el-select>
         </el-form-item>
         <el-form-item label="整改期限"><el-date-picker v-model="form.dueDate" type="date" value-format="YYYY-MM-DD" style="width:100%" /></el-form-item>
+        <!-- 问题来源（对齐手机端 v3.7.55）：默认自动判定（按上报人是否安环部），
+             选错可手动覆盖；统计页两类榜单按此字段优先归类 -->
+        <el-form-item label="问题来源">
+          <el-select v-model="form.source" style="width:100%">
+            <el-option label="自动判定（按上报人部门）" value="" />
+            <el-option label="车间自查" value="self_check" />
+            <el-option label="公司级检查" value="company_inspection" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="描述" required><el-input v-model="form.description" type="textarea" :rows="3" /></el-form-item>
         <el-form-item label="现场照片">
           <input type="file" accept="image/*" multiple @change="onCreateUpload" :disabled="uploading" />
@@ -358,7 +367,7 @@ export default {
     const uploading = ref(false);
     const exporting = ref(false);
     const overdueOnly = ref(false);
-    const form = reactive({ title: '', businessType: 'SAFE', category: '其他', severity: 'general', department: '', location: '', assigneeId: '', assigneeName: '', dueDate: '', description: '', photos: [] });
+    const form = reactive({ title: '', businessType: 'SAFE', category: '其他', severity: 'general', department: '', location: '', assigneeId: '', assigneeName: '', dueDate: '', description: '', photos: [], source: '' });
 
     // 当前账号仅归属单个业务时，上报自动采用该业务、隐藏业务选择框
     const singleBusiness = computed(() => {
@@ -586,7 +595,7 @@ export default {
       const allowed = bizCreateOpts.value.map(o => o.value);
       const deptBiz = businessesForDept(currentDept(), store.user || {}).filter(b => allowed.indexOf(b.code) !== -1);
       const biz = singleBusiness.value || (deptBiz[0] ? deptBiz[0].code : (allowed[0] || 'SAFE'));
-      Object.assign(form, { title: '', businessType: biz, category: (categoryOptions(biz)[0] || '其他'), severity: 'general', department: depts.value[0]?.name || '', location: '', assigneeId: '', assigneeName: '', dueDate: '', description: '', photos: [] });
+      Object.assign(form, { title: '', businessType: biz, category: (categoryOptions(biz)[0] || '其他'), severity: 'general', department: depts.value[0]?.name || '', location: '', assigneeId: '', assigneeName: '', dueDate: '', description: '', photos: [], source: '' });
       editId.value = null;
       createVisible.value = true;
     }
@@ -605,7 +614,8 @@ export default {
         assigneeName: h.assigneeName || '',
         dueDate: (h.dueDate || h.deadline || '').slice(0, 10) || '',
         description: h.description || '',
-        photos: Array.isArray(h.photos) ? h.photos.slice() : []
+        photos: Array.isArray(h.photos) ? h.photos.slice() : [],
+        source: h.source || ''
       });
       editId.value = h._id || h.id;
       createVisible.value = true;
@@ -644,6 +654,7 @@ export default {
             deadline: form.dueDate ? new Date(form.dueDate).toISOString() : '',
             description: form.description,
             photos: form.photos || [],
+            source: form.source || '',
             updatedAt: new Date().toISOString()
           });
           ElMessage.success('隐患已更新');
@@ -664,6 +675,7 @@ export default {
             deadline: form.dueDate ? new Date(form.dueDate).toISOString() : '',
             description: form.description,
             status: 'pending',
+            source: form.source || '',
             photos: form.photos || [],
             rectificationPhotos: [],
             createdAt: new Date().toISOString(),

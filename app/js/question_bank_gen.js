@@ -77,7 +77,8 @@ function qItem(o) {
 function generate(module, prefix, kps, stamp) {
   // 模块陷阱池：干扰项不足时按确定性轮转借用其他卡的错误表述
   const trapPool = [];
-  for (const k of kps) trapPool.push(...k.traps);
+  const factPool = []; // v3.7.51：正确表述池——否定式题干（错误的是/不符合）的干扰项须为正确表述
+  for (const k of kps) { trapPool.push(...k.traps); factPool.push(k.fact); }
   const items = [];
   let seq = 0;
   const nTemplates = CORRECT_STEMS.length;
@@ -94,6 +95,12 @@ function generate(module, prefix, kps, stamp) {
   };
   // Dart borrow(slot)：trapPool[(ci * 7 + slot * 13) % trapPool.length]
   const borrow = (ci, slot) => trapPool[(ci * 7 + slot * 13) % trapPool.length];
+  // v3.7.51 borrowFact：借其他卡的正确表述（否定式题干干扰项），避免与本题 fact 重复
+  const borrowFact = (ci, slot, fact) => {
+    let idx = (ci * 11 + slot * 17) % factPool.length;
+    if (factPool[idx] === fact) idx = (idx + 1) % factPool.length;
+    return factPool[idx];
+  };
 
   for (let ci = 0; ci < kps.length; ci++) {
     const k = kps[ci];
@@ -113,13 +120,14 @@ function generate(module, prefix, kps, stamp) {
       T.length > 2 ? T[2] : borrow(ci, 2)], ci + 1);
     add('单选', cs, o1, [o1.indexOf(k.fact)], k.basis, '基础');
 
-    // 2) 单选-错误项（fact 为正确答案，其余为错误表述）
-    const o2 = shuffled([T[0], T.length > 1 ? T[1] : borrow(ci, 3),
-      T.length > 2 ? T[2] : borrow(ci, 4), k.fact], ci + 2);
-    add('单选', ws, o2, [o2.indexOf(k.fact)], k.basis, '中等');
+    // 2) 单选-错误项（v3.7.51 修复：否定式问法，唯一错误表述 T[0] 为答案，
+    //    其余 3 项均为正确表述——原实现答案标反且 3 错 1 对多解）
+    const o2 = shuffled([T[0], k.fact, borrowFact(ci, 3, k.fact),
+      borrowFact(ci, 4, k.fact)], ci + 2);
+    add('单选', ws, o2, [o2.indexOf(T[0])], k.basis, '中等');
 
-    // 3) 单选-不属于（trap 首个为答案）
-    const o3 = shuffled([T[0], k.fact, borrow(ci, 5), borrow(ci, 6)], ci + 3);
+    // 3) 单选-不属于（v3.7.51 修复：干扰项改为正确表述，消除「多个不符合」歧义）
+    const o3 = shuffled([T[0], k.fact, borrowFact(ci, 5, k.fact), borrowFact(ci, 6, k.fact)], ci + 3);
     add('单选', ns, o3, [o3.indexOf(T[0])], k.basis, '中等');
 
     // 4) 情景单选

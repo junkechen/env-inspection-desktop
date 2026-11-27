@@ -124,7 +124,10 @@ const COLLECTION_TTL = {
   work_permits: 60 * 1000,
   training_resources: 5 * 60 * 1000,
   training_records: 60 * 1000,
-  training_questions: 5 * 60 * 1000
+  training_questions: 5 * 60 * 1000,
+  // 题库包（v3.7.50）：手机端分片上传的生成题本体（gen_pkg_*）+ 清单（gen_manifest），
+  // 一次全量 ≈2.6MB，5 分钟缓存与 training_questions 一致
+  training_question_banks: 5 * 60 * 1000
 };
 
 // 是否写入 localStorage（仅内存缓存则刷新页面即失效）。
@@ -778,8 +781,21 @@ export const api = {
   // category/level/source/sourceRef/status/confirmedBy/confirmedAt/updatedAt。
   trainingQuestions: async (params = {}) => {
     const all = await queryCollection('training_questions');
+    // v3.7.50：合并题库包（手机端分片上传的生成题本体，training_question_banks）。
+    // 包内题与本地生成器同 id（gen_*），mergeQuestions 云端优先 → 手机端推送的
+    // 确认/停用结果（training_questions 同 id 覆盖）仍最权威；包缺失/无网时
+    // 本地生成器兜底，行为与 v1.0.39 一致。
+    let pkgItems = [];
+    try {
+      const pkgs = await queryCollection('training_question_banks');
+      (pkgs || []).forEach((p) => {
+        if (p && !p.isDeleted && p.id && String(p.id).startsWith('gen_pkg_') && Array.isArray(p.items)) {
+          pkgItems = pkgItems.concat(p.items);
+        }
+      });
+    } catch (_) { /* 题库包缺失时静默，走本地生成器兜底 */ }
     const kw = (params.keyword || '').trim();
-    let list = (all || []).filter((q) => !q.isDeleted);
+    let list = (all || []).concat(pkgItems).filter((q) => !q.isDeleted);
     if (params.status && params.status !== 'all') list = list.filter((q) => (q.status || '') === params.status);
     if (params.category && params.category !== 'all') list = list.filter((q) => (q.category || '') === params.category);
     if (params.type && params.type !== 'all') list = list.filter((q) => (q.type || '') === params.type);

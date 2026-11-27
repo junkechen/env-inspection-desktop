@@ -3,6 +3,7 @@ import { store } from '../store.js';
 import { navigate } from '../router.js';
 import { isAdmin, filterMessagesByUser } from '../permission.js';
 import { computeStats, businessOf } from '../stats_utils.js';
+import { buildSourceContext, splitBySource, normalizeDepartmentName, periodBounds, inPeriod, rankByDepartment, rankByReporter } from '../issue_source.js';
 import { businessOptions, businessLabelOf, businessesForDept } from '../business.js';
 import { resolveIssuePhotos, resolveHtmlImages } from '../image_utils.js';
 import { visibleAnnouncements, sanitizeHtml, matchTargetDept, CATEGORY_MAP as ANN_CATEGORY_MAP } from '../announcement.js';
@@ -192,36 +193,155 @@ export default {
       </div>
     </div>
 
-    <!-- 车间问题数量排名（点击行查看详情） -->
-    <div class="card section" style="border-top:2px solid var(--c-primary);margin-bottom:18px;min-width:0">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
-        <h3 style="margin:0">车间问题数量排名（点击行查看详情）</h3>
-        <span style="color:var(--c-text-soft);font-size:12px">共 {{ s.byDepartmentDetail?.length || 0 }} 个车间/部门</span>
+    <!-- 车间自查问题排行榜（v3.7.54 口径收紧：仅车间自查，来源判定见 issue_source.js；点击行查看详情） -->
+    <div class="card section" style="border-top:2px solid var(--c-success);margin-bottom:18px;min-width:0">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:8px">
+        <h3 style="margin:0">车间自查问题排行榜（点击行查看详情）</h3>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <el-select v-model="selfRankDept" size="small" clearable placeholder="全部车间" style="width:150px" @change="computeRankings">
+            <el-option v-for="d in s.selfOptDepts" :key="d" :label="d" :value="d" />
+          </el-select>
+          <el-select v-model="selfRankCat" size="small" clearable placeholder="全部类型" style="width:130px" @change="computeRankings">
+            <el-option v-for="c in s.selfOptCats" :key="c" :label="c" :value="c" />
+          </el-select>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:4px;margin-bottom:10px;color:var(--c-text-soft);font-size:12px">
+        <span>ℹ️</span><span>仅统计车间自查发现的问题 · 共 {{ s.selfRanking.length }} 个车间 · 随上方统计周期联动</span>
       </div>
       <div class="table-wrap">
-        <el-table :data="s.byDepartmentDetail" stripe max-height="320" @row-click="openDept" style="cursor:pointer">
+        <el-table :data="s.selfRanking" stripe max-height="320" empty-text="所选条件下暂无自查问题" @row-click="openSelfDept" style="cursor:pointer">
         <el-table-column label="排名" width="70">
           <template #default="{ $index }">
             <span :style="{ color: DEPT_COLORS[$index % DEPT_COLORS.length], fontWeight: 700 }">{{ $index + 1 }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="name" label="车间/部门" min-width="160" />
-        <el-table-column label="总数" width="80">
-          <template #default="{ row }"><span style="font-weight:700;color:#fff">{{ row.total }}</span></template>
+        <el-table-column label="自查数" width="90">
+          <template #default="{ row }"><span style="font-weight:700;color:#fff">{{ row.count }}</span></template>
         </el-table-column>
-        <el-table-column label="待处理" width="80"><template #default="{ row }"><span style="color:#f59e0b">{{ row.pending }}</span></template></el-table-column>
-        <el-table-column label="整改中" width="80"><template #default="{ row }"><span style="color:#38bdf8">{{ row.processing }}</span></template></el-table-column>
-        <el-table-column label="待验收" width="80"><template #default="{ row }"><span style="color:#a78bfa">{{ row.reviewing }}</span></template></el-table-column>
-        <el-table-column label="已关闭" width="80"><template #default="{ row }"><span style="color:#34d399">{{ row.closed }}</span></template></el-table-column>
-        <el-table-column label="已逾期" width="80"><template #default="{ row }"><span style="color:#f87171">{{ row.overdue }}</span></template></el-table-column>
-        <el-table-column label="占比" width="100">
+        <el-table-column label="已完成" width="90">
+          <template #default="{ row }"><span style="color:#34d399">{{ row.done }}</span></template>
+        </el-table-column>
+        <el-table-column label="未整改" width="90">
+          <template #default="{ row }"><span style="color:#f59e0b">{{ row.undone }}</span></template>
+        </el-table-column>
+        <el-table-column label="整改进度" width="150">
           <template #default="{ row }">
-            <div style="font-size:12px">{{ s.counts.total ? ((row.total / s.counts.total) * 100).toFixed(1) : 0 }}%</div>
-            <div style="height:4px;background:rgba(255,255,255,.1);border-radius:2px;margin-top:4px"><div :style="{ width: s.counts.total ? ((row.total / s.counts.total) * 100) + '%' : '0%', background: DEPT_COLORS[$index % DEPT_COLORS.length], height: '100%', borderRadius: '2px' }"></div></div>
+            <div style="font-size:12px">{{ row.count ? ((row.done / row.count) * 100).toFixed(1) : 0 }}%</div>
+            <div style="height:4px;background:rgba(255,255,255,.1);border-radius:2px;margin-top:4px"><div :style="{ width: (row.count ? (row.done / row.count * 100) : 0) + '%', background: '#34d399', height: '100%', borderRadius: '2px' }"></div></div>
+          </template>
+        </el-table-column>
+        <el-table-column label="环比" width="110">
+          <template #default="{ row }">
+            <span v-if="row.trend == null" style="color:var(--c-text-soft)">— 无对比</span>
+            <span v-else :style="{ color: fmtArrow(Math.round(row.trend)).color, fontWeight: 600, fontSize: '12px' }">{{ fmtArrow(Math.round(row.trend)).icon }} {{ fmtArrow(Math.round(row.trend)).text }}</span>
           </template>
         </el-table-column>
       </el-table>
       </div>
+    </div>
+
+    <!-- 公司级检查排名 / 清单（v3.7.54 新增：仅安环部检查，与自查榜来源互斥；v3.7.56 点击交互） -->
+    <div class="card section" style="border-top:2px solid #60a5fa;margin-bottom:18px;min-width:0">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;gap:8px">
+        <h3 style="margin:0">公司级检查排名 / 清单</h3>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <el-select v-model="coRankDept" size="small" clearable placeholder="全部车间" style="width:150px" @change="computeRankings">
+            <el-option v-for="d in s.coOptDepts" :key="d" :label="d" :value="d" />
+          </el-select>
+          <el-select v-model="coRankCat" size="small" clearable placeholder="全部类型" style="width:130px" @change="computeRankings">
+            <el-option v-for="c in s.coOptCats" :key="c" :label="c" :value="c" />
+          </el-select>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:4px;margin-bottom:10px;color:var(--c-text-soft);font-size:12px">
+        <span>ℹ️</span><span>仅统计安环部人员（含管理员）检查发现的问题 · {{ s.coIssuesCount }} 条 · 随上方统计周期联动</span>
+      </div>
+      <el-tabs v-model="coTab">
+        <el-tab-pane label="检查人排名">
+          <el-table :data="s.coInspectors" stripe max-height="320" empty-text="所选条件下暂无检查记录" @row-click="openInspector" style="cursor:pointer">
+            <el-table-column label="排名" width="70">
+              <template #default="{ $index }"><span style="color:#60a5fa;font-weight:700">{{ $index + 1 }}</span></template>
+            </el-table-column>
+            <el-table-column prop="name" label="检查人" min-width="120" />
+            <el-table-column label="发现数" width="90">
+              <template #default="{ row }"><span style="font-weight:700;color:#60a5fa">{{ row.count }}</span></template>
+            </el-table-column>
+            <el-table-column label="已闭环" width="90">
+              <template #default="{ row }"><span style="color:#34d399">{{ row.done }}</span></template>
+            </el-table-column>
+            <el-table-column label="对比最多" width="170">
+              <template #default="{ row }">
+                <div style="height:5px;background:rgba(255,255,255,.1);border-radius:3px;overflow:hidden">
+                  <div :style="{ width: (s.coInspectors[0] && s.coInspectors[0].count ? row.count / s.coInspectors[0].count * 100 : 0) + '%', background: '#60a5fa', height: '100%', borderRadius: '3px' }"></div>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="环比" width="110">
+              <template #default="{ row }">
+                <span v-if="row.trend == null" style="color:var(--c-text-soft)">—</span>
+                <span v-else :style="{ color: fmtArrow(Math.round(row.trend)).color, fontWeight: 600, fontSize: '12px' }">{{ fmtArrow(Math.round(row.trend)).icon }} {{ fmtArrow(Math.round(row.trend)).text }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+        <el-tab-pane label="车间排名">
+          <el-table :data="s.coDepts" stripe max-height="320" empty-text="所选条件下暂无检查记录" @row-click="openCoDept" style="cursor:pointer">
+            <el-table-column label="排名" width="70">
+              <template #default="{ $index }"><span style="color:#a78bfa;font-weight:700">{{ $index + 1 }}</span></template>
+            </el-table-column>
+            <el-table-column prop="name" label="被检车间" min-width="140" />
+            <el-table-column label="隐患数" width="100">
+              <template #default="{ row }"><span style="font-weight:700;color:#a78bfa">{{ row.count }} 条</span></template>
+            </el-table-column>
+            <el-table-column label="占比" width="90">
+              <template #default="{ row }"><span style="color:var(--c-text-soft)">{{ s.coIssuesCount ? (row.count / s.coIssuesCount * 100).toFixed(1) : 0 }}%</span></template>
+            </el-table-column>
+            <el-table-column label="对比最多" width="170">
+              <template #default="{ row }">
+                <div style="height:5px;background:rgba(255,255,255,.1);border-radius:3px;overflow:hidden">
+                  <div :style="{ width: (s.coDepts[0] && s.coDepts[0].count ? row.count / s.coDepts[0].count * 100 : 0) + '%', background: '#a78bfa', height: '100%', borderRadius: '3px' }"></div>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="环比" width="110">
+              <template #default="{ row }">
+                <span v-if="row.trend == null" style="color:var(--c-text-soft)">—</span>
+                <span v-else :style="{ color: fmtArrow(Math.round(row.trend)).color, fontWeight: 600, fontSize: '12px' }">{{ fmtArrow(Math.round(row.trend)).icon }} {{ fmtArrow(Math.round(row.trend)).text }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+        <el-tab-pane label="问题清单">
+          <el-table :data="s.coIssues" stripe max-height="360" empty-text="所选条件下暂无检查记录" @row-click="openIssueDetail" style="cursor:pointer">
+            <el-table-column label="检查日期" width="100">
+              <template #default="{ row }">{{ (row.createdAt || '').slice(0, 10) || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="检查人" width="90">
+              <template #default="{ row }">{{ row.reporterName || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="被检车间" width="120" show-overflow-tooltip>
+              <template #default="{ row }">{{ deptNameOf(row) }}</template>
+            </el-table-column>
+            <el-table-column label="隐患描述" min-width="200" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.description || row.title || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="风险等级" width="90">
+              <template #default="{ row }"><span :class="severityClass(row.severity)">{{ SEVERITY_MAP[row.severity] || '一般' }}</span></template>
+            </el-table-column>
+            <el-table-column label="责任部门" width="110" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.assigneeName || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="整改状态" width="90">
+              <template #default="{ row }"><span :class="statusClass(row.status)">{{ STATUS_MAP[row.status] || row.status }}</span></template>
+            </el-table-column>
+            <el-table-column label="完成时间" width="150">
+              <template #default="{ row }">{{ row.closedAt ? fmtDate(row.closedAt) : '—' }}</template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+      </el-tabs>
     </div>
 
     <!-- 问题类型 + 重复问题 -->
@@ -427,7 +547,10 @@ export default {
       counts: { total: 0, pending: 0, processing: 0, reviewing: 0, closed: 0, overdue: 0 },
       byDepartment: [], byDepartmentDetail: [], bySeverity: {},
       byCategory: [], repeatLocations: [], trend: [],
-      comparison: {}, alerts: []
+      comparison: {}, alerts: [],
+      // 两类榜单（v3.7.54 同步）：selfRanking=车间自查排行榜；co*=公司级检查排名
+      selfRanking: [], selfOptDepts: [], selfOptCats: [],
+      coInspectors: [], coDepts: [], coIssues: [], coOptDepts: [], coOptCats: [], coIssuesCount: 0
     });
     const messages = ref([]);
     // 业务范围：先按当前科室取可见业务（科室隔离：SAFE=AQ，SAVING/ENV=JN），
@@ -514,6 +637,67 @@ export default {
       const lo = currentRange[0].getTime(), hi = currentRange[1].getTime();
       return list.filter(h => { const t = new Date(h.createdAt || 0).getTime(); return t >= lo && t <= hi; });
     }
+
+    // ---------- 两类榜单（v3.7.54~56 同步：车间自查排行榜 + 公司级检查排名） ----------
+    // 来源判定与聚合逻辑在 issue_source.js（对齐手机端 issue_source_service.dart）：
+    //   source 字段 > reporterId > 姓名兜底 > 保守自查；两类子集互斥、不重复归类。
+    // 榜单周期与顶部「统计周期」联动（对齐手机端 v3.7.55 initialPeriod）；
+    // 趋势用相同车间/类型条件下上一期的数据（手机端 _bounds(previous) 口径）。
+    let allUsers = [];
+    let deptStandards = [];
+    const selfRankDept = ref('');
+    const selfRankCat = ref('');
+    const coRankDept = ref('');
+    const coRankCat = ref('');
+    const coTab = ref('inspector');
+    function deptNameOf(h) {
+      const raw = String((h && h.department) || '').trim();
+      return raw ? normalizeDepartmentName(raw, deptStandards) : '未分配';
+    }
+    function catNameOf(h) {
+      return CATEGORY_MAP[h.category] || h.category || '其他';
+    }
+    function computeRankings() {
+      const ctx = buildSourceContext(allUsers);
+      const split = splitBySource(bizFiltered(), ctx);
+      const now = new Date();
+      const cur = periodBounds(timeRange.value, now, customRange.value, false);
+      const prev = periodBounds(timeRange.value, now, customRange.value, true);
+      // 车间/类型筛选在期间分组之前套用；上期同条件（对齐手机端 filtered() 口径）
+      const fSelf = split.selfChecks.filter(h =>
+        (!selfRankDept.value || deptNameOf(h) === selfRankDept.value) &&
+        (!selfRankCat.value || catNameOf(h) === selfRankCat.value));
+      const fCo = split.companyInspections.filter(h =>
+        (!coRankDept.value || deptNameOf(h) === coRankDept.value) &&
+        (!coRankCat.value || catNameOf(h) === coRankCat.value));
+      const curSelf = inPeriod(fSelf, cur);
+      const prevSelf = inPeriod(fSelf, prev);
+      const curCo = inPeriod(fCo, cur);
+      const prevCo = inPeriod(fCo, prev);
+      // 选项基于全期子集（归一化后去重），与手机端候选项口径一致
+      s.selfOptDepts = [...new Set(split.selfChecks.map(deptNameOf))].sort();
+      s.selfOptCats = [...new Set(split.selfChecks.map(catNameOf))].sort();
+      s.coOptDepts = [...new Set(split.companyInspections.map(deptNameOf))].sort();
+      s.coOptCats = [...new Set(split.companyInspections.map(catNameOf))].sort();
+      s.selfRanking = rankByDepartment(curSelf, prevSelf, deptStandards, deptNameOf);
+      s.coInspectors = rankByReporter(curCo, prevCo);
+      s.coDepts = rankByDepartment(curCo, prevCo, deptStandards, deptNameOf);
+      s.coIssues = curCo.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      s.coIssuesCount = curCo.length;
+    }
+    // 排名行点击 → 复用车间详情弹窗列出该组问题（对齐手机端 v3.7.56 底部抽屉交互）
+    function openRankDetail(title, issues) {
+      const counts = { pending: 0, processing: 0, reviewing: 0, closed: 0 };
+      (issues || []).forEach(i => { if (counts[i.status] !== undefined) counts[i.status]++; });
+      deptData.value = { name: title, total: (issues || []).length, rankIssues: issues || [], ...counts };
+      deptTitle.value = title;
+      deptStatus.value = '';
+      deptVisible.value = true;
+      loadDeptIssues();
+    }
+    function openSelfDept(row) { openRankDetail('车间：' + row.name + '（自查）', row.issues); }
+    function openInspector(row) { openRankDetail('检查人：' + row.name, row.issues); }
+    function openCoDept(row) { openRankDetail('车间：' + row.name, row.issues); }
     // 业务 + 时间双重过滤后重算统计。
     // 周/月对比卡片与 30 天趋势图始终基于「全业务全时间」口径（其本身已是固定窗口），
     // 仅卡片计数、部门/等级/类型/重复问题等主指标随所选周期缩放，避免对比/趋势失真。
@@ -523,6 +707,7 @@ export default {
       const full = computeStats(base);
       const ranged = computeStats(timeFiltered(base));
       Object.assign(s, ranged, { comparison: full.comparison, trend: full.trend });
+      computeRankings();
       scheduleRender();
     }
     function applyTime() { applyBiz(); }
@@ -593,19 +778,25 @@ export default {
           api.refreshCache('announcement');
         }
         const user = store.user;
-        // 三路数据并行请求：首屏/刷新耗时从 3× 网络往返降为 1×。
+        // 五路数据并行请求：首屏/刷新耗时从 5× 网络往返降为 1×。
         // 全量隐患一次取回，按当前业务过滤后再聚合（管理员与普通用户同路径）。
+        // users + departments 供两类榜单使用（来源判定索引 + 部门名归一化标准）。
         // 统计口径与手机端统计页对齐：只按业务过滤，不做「上报人/整改人」角色过滤
         // （业务→科室映射已保证数据隔离：SAFE=AQ，SAVING/ENV=JN）。
-        const [hr, m, annR] = await Promise.all([
+        const [hr, m, annR, ur, dr] = await Promise.all([
           api.hazards({ page: 1, size: 0 }),
           api.messages({}),
-          api.announcements({ includeExpired: true })
+          api.announcements({ includeExpired: true }),
+          api.users({ page: 1, size: 0 }).catch(e => { console.warn('[dashboard] users 加载失败:', e && e.message); return null; }),
+          api.departments().catch(e => { console.warn('[dashboard] departments 加载失败:', e && e.message); return null; })
         ]);
         // 科室硬隔离：云函数返回全量，必须按「用户授权科室范围」（users.deptCodes，
         // 见 dept.js inDeptScope）收口。不用 currentDept 徽章判定 —— 否则徽章在 JN
         // 时安全业务 tab 恒为空（v1.0.24 回归）；单科室用户依旧看不到跨科室数据。
         allHazards = (hr.list || []).filter((h) => inDeptScope(h, user));
+        // 榜单支撑数据：用户全量（来源判定）+ 部门标准名（脏名/简称归一化）
+        allUsers = (ur && ur.list) || [];
+        deptStandards = ((dr || []).map(d => d && d.name)).filter(Boolean);
         applyBiz();
         store.unread = s.unreadMessages || 0;
         const visible = filterMessagesByUser(user, m.list || []);
@@ -630,9 +821,11 @@ export default {
 
     function loadDeptIssues() {
       if (!deptData.value) return;
-      // 与仪表盘统计同口径：当前业务范围内按车间过滤（业务→科室已保证隔离），
-      // 不做「上报人/整改人」角色过滤，否则巡查员点开车间只会看到"暂无问题"
-      let all = bizFiltered().filter(h => (h.department || '') === deptData.value.name);
+      // 榜单行打开（rankIssues）：用聚合时固化的分组清单（已含来源/周期/车间/类型筛选口径）；
+      // 旧路径（顶部数据卡片占比跳入等）：按车间实时过滤（业务→科室已保证隔离）
+      let all = deptData.value.rankIssues
+        ? deptData.value.rankIssues.slice()
+        : bizFiltered().filter(h => (h.department || '') === deptData.value.name);
       if (deptStatus.value) all = all.filter(h => h.status === deptStatus.value);
       deptIssues.value = all;
     }
@@ -860,6 +1053,9 @@ export default {
       bizList, filterBiz, applyBiz, businessLabelOf,
       // 统计周期
       timeRange, customRange, timeLabel, applyTime,
+      // 两类榜单（车间自查排行榜 + 公司级检查排名）
+      selfRankDept, selfRankCat, coRankDept, coRankCat, coTab,
+      computeRankings, deptNameOf, openSelfDept, openInspector, openCoDept,
       // 公告栏
       announcements, annExpanded, annRead, annVisible, annDetail, annHtml, openAnnouncement, ANN_CATEGORY_MAP,
       trendEl, severityEl, barEl, pieEl, categoryEl,

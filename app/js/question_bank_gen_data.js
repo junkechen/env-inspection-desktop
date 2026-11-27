@@ -6,10 +6,11 @@
 // 重新生成：cd env_inspection_desktop && node tools/convert_question_bank.mjs
 // ============================================================
 
-// 手机端时间戳口径：seedItems 用 DateTime(2026, 11, 14)、生成题用 DateTime(2026, 11, 20)
+// 手机端时间戳口径：seedItems 用 DateTime(2026, 11, 14)、生成题用 DateTime(2026, 11, 22)
+// （v3.7.51 生成题答案修复后 stamp 同步更新，触发题库包重新上云）
 // （Dart DateTime.toIso8601String() 输出，本地零点、无 Z 后缀，与手机端逐字一致）
 export const SEED_STAMP = '2026-11-14T00:00:00.000';
-export const GEN_STAMP = '2026-11-20T00:00:00.000';
+export const GEN_STAMP = '2026-11-22T00:00:00.000';
 
 // 安全模块种子题（TrainingQuestion.bank，15 道；id 由 seedItems 规则生成 seed_1..15）
 export const K_SAFETY_BANK = [
