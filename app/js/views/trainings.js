@@ -3,9 +3,10 @@ import { store } from '../store.js';
 import { isAdmin, isSafetyEnvStaff } from '../permission.js';
 import {
   QUESTION_TYPES, QUESTION_LEVELS, QUESTION_CATEGORIES, QUESTION_STATUS, PASS_LINE,
-  seedQuestions, moduleSeedQuestions, mergeQuestions, drawPaper, gradePaper, answerText
+  seedQuestions, moduleSeedQuestions, inspectionSeedQuestions, mergeQuestions, drawPaper, gradePaper, answerText
 } from '../question_bank.js';
 import { generatedQuestions } from '../question_bank_gen.js';
+import { INSPECTION45_HTML, INSPECTION_REPORT_HTML } from '../training_documents.js';
 
 // 安全教育培训（电脑端）
 // 集合 training_resources / training_records 与移动端（env_inspection_v370/lib/models/training.dart）同源共享，
@@ -15,7 +16,7 @@ import { generatedQuestions } from '../question_bank_gen.js';
 // 媒体不落地本地；电脑端以「外链浏览器打开 + 学习时长记录」呈现。
 // 合规依据：3号令（金属冶炼高危：初训≥48·年再训≥16；新上岗≥72·年再训≥20；一般≥24/12）、§22 如实记录、§25 合格方可上岗、30号令（特种证6年·每3年复审）。
 
-const { ref, reactive, computed, onMounted, onBeforeUnmount } = Vue;
+const { ref, reactive, computed, watch, onMounted, onBeforeUnmount } = Vue;
 
 const CATEGORY_OPTS = ['政策法规', '事故警示', '高危作业', '应急处置', '职业危害', '综合管理'];
 // 增加「音频」：与移动端 TrainingMedia.audio 对齐，供 URL 自动识别回填使用（纯新增）
@@ -82,6 +83,7 @@ function hostOf(url) {
 // ppt/pptx/doc/docx 直链 → Office Online 在线预览；其余 → 网页 iframe。
 function studyKindOf(row) {
   const url = String((row && row.sourceUrl) || '');
+  if (inlineDocOf(url)) return 'inline'; // v1.0.43：迎检内嵌资料（对齐手机端 inline:// 分发）
   const mt = (row && row.mediaType) || '';
   const u = url.toLowerCase().split('?')[0].split('#')[0];
   const has = (exts) => exts.some((e) => u.endsWith(e));
@@ -104,6 +106,27 @@ const HOURS_RULES = [
   { role: '其他从业人员（一般行业）', annual: 12, initial: 24, basis: '3号令：一般行业初训≥24学时、每年≥12学时' }
 ];
 const EXAM_PASS = 80; // 合格线（落实「考核合格方可上岗」§25）
+
+// 迎检专题内嵌资料（v1.0.43 对齐手机端 v3.7.57 inline:// 机制）：应用内 srcdoc 渲染，无需联网。
+// 手机端由 ExternalSystemScreen loadHtmlString 渲染；电脑端等价实现在学习弹窗 iframe srcdoc。
+const INLINE_DOCS = {
+  'inline://inspection45': { title: '2026中央安全生产考核巡查现场最常问的45个问题及答案', html: INSPECTION45_HTML },
+  'inline://inspection_report': { title: '2026四季度中央安全生产考核巡查重点与企业迎检材料准备报告', html: INSPECTION_REPORT_HTML }
+};
+function inlineDocOf(url) { return INLINE_DOCS[String(url || '').trim().toLowerCase()] || null; }
+
+// 内置迎检资源兜底（与手机端 seedSafety v3.7.57 末尾两条同源同 URL）：
+// 云端 training_resources 尚未同步（纯电脑端部署）时本地补显，已有同 URL 云端资源时不重复。
+const INSPECTION_SEED_RESOURCES = [
+  { title: '2026中央安全生产考核巡查现场最常问的45个问题及答案',
+    summary: '迎检应知应会手册·45问（答什么/怎么答/拿什么证明，四大岗位分类）',
+    category: '政策法规', mediaType: '文本', source: '公司内部', module: '安全',
+    sourceUrl: 'inline://inspection45', durationMin: 45, status: 'online' },
+  { title: '2026四季度中央安全生产考核巡查重点与企业迎检材料准备报告',
+    summary: '四季度考核巡查重点方向、十个查、材料清单与高频问题复盘（内部对照资料）',
+    category: '综合管理', mediaType: '文档', source: '公司内部', module: '安全',
+    sourceUrl: 'inline://inspection_report', durationMin: 40, status: 'online' }
+];
 
 function fmtDate(v) { return v ? String(v).slice(0, 19).replace('T', ' ') : '—'; }
 
@@ -219,7 +242,7 @@ export default {
         <el-alert type="info" :closable="false" style="margin-bottom:10px"
           title="积分规则：学习分钟数 + 最高合格考试成绩 + 竞赛得分（合格线 ≥ 80 分计入）" />
         <div class="card">
-          <el-table :data="ranking" v-loading="loadingRec" stripe>
+          <el-table :data="ranking" v-loading="loadingRec" stripe :empty-text="rankingEmptyText">
             <el-table-column label="排名" width="80" align="center"><template #default="{row,$index}">
               <span v-if="$index===0">🥇</span><span v-else-if="$index===1">🥈</span><span v-else-if="$index===2">🥉</span><span v-else>{{ $index+1 }}</span>
             </template></el-table-column>
@@ -272,7 +295,7 @@ export default {
         </div>
         <div v-else class="hint" style="padding:36px 0;text-align:center">
           点击「开始练习」抽题；优先使用安环部已启用的本模块题目，无启用题时自动回退内置题库
-          （安全=法规种子题，节能/环保/碳排放=内置种子题 + 千题级生成题库），回退按模块过滤防串味。
+          （安全=法规种子题 + 迎检专题题，节能/环保/碳排放=内置种子题 + 千题级生成题库），回退按模块过滤防串味。
         </div>
       </el-tab-pane>
 
@@ -458,6 +481,9 @@ export default {
           </div>
           <!-- PPT/Word 直链：Office Online 在线预览 -->
           <iframe v-else-if="studyKind==='office'" :src="officeViewUrl" style="width:100%;height:56vh;border:0;background:#fff" referrerpolicy="no-referrer"></iframe>
+          <!-- 迎检内嵌资料（v1.0.43 对齐手机端 inline://）：srcdoc 静态渲染，sandbox 禁脚本最小权限 -->
+          <iframe v-else-if="studyKind==='inline'" :srcdoc="studyContent" sandbox=""
+            style="width:100%;height:56vh;border:0;background:#fff"></iframe>
           <!-- 网页类：保持 iframe 内嵌 -->
           <iframe v-else :src="studyUrl" style="width:100%;height:56vh;border:0;background:#fff" referrerpolicy="no-referrer"></iframe>
         </div>
@@ -519,6 +545,8 @@ export default {
     const studyKind = ref('web');        // 学习呈现方式：video/audio/office/web（v1.0.36）
     const studyMediaError = ref(false);  // 直链媒体播放失败标记
     const officeViewUrl = computed(() => officePreviewUrl(studyUrl.value));
+    // 迎检内嵌资料内容（v1.0.43 对齐手机端 inline:// 分发）：srcdoc 静态渲染
+    const studyContent = computed(() => (studyKind.value === 'inline' ? (inlineDocOf(studyUrl.value) || {}).html || '' : ''));
     // 外部学习系统内嵌（环保模块）
     const extVisible = ref(false);
     const extCurrent = ref(null);
@@ -537,12 +565,18 @@ export default {
       return p(Math.floor(s / 3600)) + ':' + p(Math.floor((s % 3600) / 60)) + ':' + p(s % 60);
     });
 
-    // 资源展示：按 媒体形式 + 培训模块 客户端过滤（module 口径与移动端 trainingModuleOf 一致）
-    const viewResources = computed(() => (resources.value || []).filter((r) => {
-      if (trainingModuleOf(r.module) !== activeModule.value) return false;
-      if (filterMedia.value === 'all') return true;
-      return (r.mediaType || '文本') === filterMedia.value;
-    }));
+    // 资源展示：按 媒体形式 + 培训模块 客户端过滤（module 口径与移动端 trainingModuleOf 一致）；
+    // v1.0.43：并入内置迎检资源兜底（云端已同步同 URL 时去重不重复展示）
+    const viewResources = computed(() => {
+      const cloudList = resources.value || [];
+      const seen = new Set(cloudList.map((r) => trainingModuleOf(r.module) + '|' + String(r.sourceUrl || '').trim().toLowerCase()));
+      const merged = cloudList.concat(INSPECTION_SEED_RESOURCES.filter((r) => !seen.has(r.module + '|' + r.sourceUrl)));
+      return merged.filter((r) => {
+        if (trainingModuleOf(r.module) !== activeModule.value) return false;
+        if (filterMedia.value === 'all') return true;
+        return (r.mediaType || '文本') === filterMedia.value;
+      });
+    });
     const records = ref([]);
 
     // ---------- 题库（training_questions，与手机端共用） ----------
@@ -672,6 +706,17 @@ export default {
       }
     }
 
+    // v1.0.43 对齐手机端 v3.7.57 _ExamTab didUpdateWidget 修复：切换培训模块时
+    // 清空旧卷/答案/判分残留并重新组卷。此前电脑端切模块后旧模块试卷残留显示，
+    // 且 submitQuiz 按当前 activeModule 落库——旧卷成绩会误记进新模块（双端同款缺陷）。
+    // 电脑端交互差异：题库练习为手动抽题，非当前页签时仅清空残留，进入页签再抽新卷。
+    watch(activeModule, (m) => {
+      quizPaper.value = [];
+      quizGraded.value = false;
+      quizResult.score = 0; quizResult.right = 0; quizResult.total = 0;
+      if (tab.value === 'quiz' && examPoolFor(m).length) startQuiz();
+    });
+
     // ---------- 题库维护（安环部） ----------
     async function setQuestionStatus(row, status) {
       const now = new Date().toISOString();
@@ -694,12 +739,13 @@ export default {
     }
     async function detectQuestionUpdates() {
       // v1.0.39 对齐手机端 v3.7.46 detectUpdates：候选 = 内置种子题（安全 pending +
-      // 三模块种子 enabled），按 id 补缺推云端；生成题（source=generated，千题级）
-      // 只留本地确定性重建、绝不逐条推云端，安环部停用权由云端覆盖文档保留
+      // 三模块种子 enabled），按 id 补缺推云端；v1.0.43 增补迎检专题题（inspect_N，
+      // 对齐手机端 seedVersion 11 推送口径，免审 enabled）；生成题（source=generated，
+      // 千题级）只留本地确定性重建、绝不逐条推云端，安环部停用权由云端覆盖文档保留
       qDetecting.value = true;
       try {
         const exist = new Set((cloudQuestions.value || []).map((q) => String(q.id || q._id)));
-        const fresh = [...seedQuestions(), ...moduleSeedQuestions()]
+        const fresh = [...seedQuestions(), ...moduleSeedQuestions(), ...inspectionSeedQuestions()]
           .filter((q) => !exist.has(String(q.id)));
         let added = 0;
         for (const q of fresh) {
@@ -787,6 +833,14 @@ export default {
     const annualRequired = computed(() => HOURS_RULES[0].annual); // 高危年度再培训学时
     const hoursBasisText = computed(() => HOURS_RULES.map((r) => r.role + '：年再训≥' + r.annual + '学时（' + r.basis + '）').join('；'));
 
+    // 学习分钟口径（v1.0.43 对齐手机端 v3.7.58 statsByPerson）：minutes 优先，缺省时按 seconds/60 四舍五入——
+    // 手机端旧版学习记录可能只写 seconds，仅认 minutes 会漏计，双端统计将不一致
+    function studyMinutesOf(r) {
+      const m = Number(r.minutes);
+      if (r.minutes != null && m > 0) return m;
+      return Math.round((Number(r.seconds) || 0) / 60);
+    }
+
     // 学习时长：按人聚合学习分钟（type=学习），随培训模块过滤（旧记录归「安全」）
     const studyStats = computed(() => {
       const map = {};
@@ -795,7 +849,7 @@ export default {
         if (trainingModuleOf(r.module) !== activeModule.value) return;
         const k = r.personId || r.personName;
         if (!map[k]) map[k] = { personId: k, personName: r.personName, deptCode: r.deptCode, studyMinutes: 0 };
-        map[k].studyMinutes += Number(r.minutes) || 0;
+        map[k].studyMinutes += studyMinutesOf(r);
       });
       return Object.values(map).map((s) => {
         const need = annualRequired.value * 60;
@@ -807,7 +861,8 @@ export default {
       .filter((r) => r.type === '考试' && trainingModuleOf(r.module) === activeModule.value)
       .map((r) => Object.assign({}, r, { passed: Number(r.score) >= examPass }))
       .sort((a, b) => fmtDate(b.at).localeCompare(fmtDate(a.at))));
-    // 竞赛排名：积分 = 学习分钟 + 最高合格考试成绩 + 竞赛得分（随模块过滤）
+    // 竞赛排名：积分 = 学习分钟 + 最高合格考试成绩 + 竞赛得分（随模块过滤；
+    // v1.0.43 对齐手机端 v3.7.58 ranking：总分降序 + 学习分钟破平）
     const ranking = computed(() => {
       const map = {};
       (records.value || []).forEach((r) => {
@@ -815,13 +870,15 @@ export default {
         const k = r.personId || r.personName;
         if (!map[k]) map[k] = { personId: k, personName: r.personName, deptCode: r.deptCode, studyMinutes: 0, bestExamScore: 0, contestScore: 0 };
         const m = map[k];
-        if (r.type === '学习') m.studyMinutes += Number(r.minutes) || 0;
+        if (r.type === '学习') m.studyMinutes += studyMinutesOf(r);
         if (r.type === '考试' && Number(r.score) >= examPass) m.bestExamScore = Math.max(m.bestExamScore, Number(r.score));
         if (r.type === '竞赛') m.contestScore += Number(r.score) || Number(r.points) || 0;
       });
       return Object.values(map).map((m) => Object.assign({}, m, { totalPoints: m.studyMinutes + m.bestExamScore + m.contestScore }))
-        .sort((a, b) => b.totalPoints - a.totalPoints);
+        .sort((a, b) => (b.totalPoints - a.totalPoints) || (b.studyMinutes - a.studyMinutes));
     });
+    // 排名空态（对齐手机端 v3.7.58：空态文案带模块名）
+    const rankingEmptyText = computed(() => activeModule.value + ' 模块暂无排名数据，先去学习和答题吧');
 
     async function loadRes() {
       loadingRes.value = true;
@@ -842,6 +899,8 @@ export default {
     function openRes(row) {
       const url = row.sourceUrl;
       if (!url) { ElMessage.warning('该资源暂无链接'); return; }
+      // inline:// 内嵌资料（v1.0.43 对齐手机端）：系统浏览器无法打开该 scheme，改走应用内学习弹窗渲染
+      if (inlineDocOf(url)) { openStudy(row); return; }
       if (window.electronAPI && window.electronAPI.openExternal) window.electronAPI.openExternal(url);
       else window.open(url, '_blank');
     }
@@ -964,7 +1023,9 @@ export default {
       studyTicker = setInterval(() => {
         if (!studyRunning.value) return;
         studySeconds.value += 1;
-        if (Date.now() - studyLastInteraction > STUDY_IDLE_MS) pauseStudy('5 分钟无操作，计时已自动暂停');
+        // inline 内嵌资料（sandbox iframe）内的滚动/点击不冒泡到外层，纯阅读场景不做无操作暂停；
+        // 切出页面 / 窗口失焦仍照常暂停
+        if (studyKind.value !== 'inline' && Date.now() - studyLastInteraction > STUDY_IDLE_MS) pauseStudy('5 分钟无操作，计时已自动暂停');
       }, 1000);
     }
     function pauseStudy(reason) {
@@ -1059,8 +1120,8 @@ export default {
       CATEGORY_OPTS, MEDIA_OPTS, SOURCE_OPTS, tab, kw, filterCat, filterMedia, resources, viewResources, loadingRes, loadingRec, resVisible, saving, resForm,
       TRAINING_MODULES, ENV_EXTERNAL_SYSTEMS, activeModule, moduleOf, moduleEnabledCount,
       extVisible, extCurrent, extReloadKey, openExternalSystem,
-      studyKind, officeViewUrl, studyMediaError,
-      me, canManage, examPass, annualRequired, hoursBasisText, studyStats, examRows, ranking,
+      studyKind, officeViewUrl, studyMediaError, studyContent,
+      me, canManage, examPass, annualRequired, hoursBasisText, studyStats, examRows, ranking, rankingEmptyText,
       fmtDate, loadRes, openRes, removeRes, openCreateRes, submitRes,
       sourceVisible, sourceKw, filteredSources, detectUrl, detecting, openSource, pickSource, autoDetect,
       studyVisible, studyRow, studyUrl, studySeconds, studyTimeText, studyRunning, studyPauseReason,

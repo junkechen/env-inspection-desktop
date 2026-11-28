@@ -93,7 +93,8 @@ await check('三模块种子题：id seed_jn_q_1..、enabled 免审、confirmedB
 await check('合并层级：云端同 id 覆盖生成题（安环部停用权保留），种子/生成题互不串味', () => {
   const gen = generatedQuestions();
   const merged = mergeQuestions([{ id: 'gen_jn_0001', status: 'disabled', stem: '云端停用' }], gen);
-  assert.strictEqual(merged.length, 15 + 45 + 3073);
+  // v1.0.43：合并层级增加迎检专题题（inspect_1..27）
+  assert.strictEqual(merged.length, 15 + 45 + 27 + 3073);
   const hit = merged.find((q) => q.id === 'gen_jn_0001');
   assert.strictEqual(hit.status, 'disabled');
   assert.ok(!merged.some((q) => q.module === '节能' && q.id.startsWith('seed_') && !q.id.startsWith('seed_jn')));
@@ -109,10 +110,11 @@ await check('组卷兜底：节能生成池出卷 15 题全部本模块（防串
   assert.strictEqual(g.total, 15);
 });
 
-await check('模块回退池（examPoolFor 底层等价）：安全回退=15 道种子，三模块回退=种子+生成题', () => {
+await check('模块回退池（examPoolFor 底层等价）：安全回退=15 种子+27 迎检题，三模块回退=种子+生成题', () => {
   // 无启用题时：回退池 = mergeQuestions([], generated).filter(module)
+  // v1.0.43：安全回退池含迎检专题题 27 道（免审 enabled）
   const fallback = (m) => mergeQuestions([], generatedQuestions()).filter((q) => q.module === m);
-  assert.strictEqual(fallback('安全').length, 15);
+  assert.strictEqual(fallback('安全').length, 15 + 27);
   assert.strictEqual(fallback('节能').length, 1079);
   assert.strictEqual(fallback('环保').length, 1016);
   assert.strictEqual(fallback('碳排放').length, 1023);

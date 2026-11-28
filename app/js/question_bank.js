@@ -15,6 +15,7 @@ import {
   safetySeedQuestions as _safetySeeds,
   moduleSeedQuestions as _moduleSeeds
 } from './question_bank_gen.js';
+import { inspectionBankQuestions as _inspectionSeeds } from './question_bank_inspection.js';
 
 export const QUESTION_TYPES = ['单选', '多选', '判断'];
 export const QUESTION_LEVELS = ['基础', '中等', '较难'];
@@ -32,12 +33,19 @@ export function moduleSeedQuestions() {
   return _moduleSeeds();
 }
 
-/** 合并内置种子、生成题与云端题目（层级与手机端 seedItems 一致：安全种子 + 三模块种子 + 生成题）；
+/** 迎检专题种子题（v1.0.43 对齐手机端 v3.7.57 inspectionBank：27 题免审启用；
+ *  手机端 seedVersion 11 已推云端，电脑端 detectUpdates 同口径按 id 补缺） */
+export function inspectionSeedQuestions() {
+  return _inspectionSeeds();
+}
+
+/** 合并内置种子、生成题与云端题目（层级与手机端 seedItems 一致：安全种子 + 三模块种子 + 迎检题 + 生成题）；
  *  云端同 id 覆盖一切（安环部确认结果优先，含对生成题的停用权） */
 export function mergeQuestions(cloud, extra) {
   const byId = new Map();
   _safetySeeds().forEach((q) => byId.set(String(q.id), q));
   _moduleSeeds().forEach((q) => byId.set(String(q.id), q));
+  _inspectionSeeds().forEach((q) => byId.set(String(q.id), q));
   (extra || []).forEach((q) => byId.set(String(q.id), q));
   const list = (cloud || []).filter((q) => q && !q.isDeleted);
   list.forEach((q) => byId.set(String(q.id || q._id), q));
