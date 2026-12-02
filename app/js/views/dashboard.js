@@ -210,7 +210,7 @@ export default {
         <span>ℹ️</span><span>仅统计车间自查发现的问题 · 共 {{ s.selfRanking.length }} 个车间 · 随上方统计周期联动</span>
       </div>
       <div class="table-wrap">
-        <el-table :data="s.selfRanking" stripe max-height="320" empty-text="所选条件下暂无自查问题" @row-click="openSelfDept" style="cursor:pointer">
+        <el-table :data="s.selfRanking" stripe empty-text="所选条件下暂无自查问题" @row-click="openSelfDept" style="cursor:pointer">
         <el-table-column label="排名" width="70">
           <template #default="{ $index }">
             <span :style="{ color: DEPT_COLORS[$index % DEPT_COLORS.length], fontWeight: 700 }">{{ $index + 1 }}</span>
@@ -260,7 +260,7 @@ export default {
       </div>
       <el-tabs v-model="coTab">
         <el-tab-pane label="检查人排名">
-          <el-table :data="s.coInspectors" stripe max-height="320" empty-text="所选条件下暂无检查记录" @row-click="openInspector" style="cursor:pointer">
+          <el-table :data="s.coInspectors" stripe empty-text="所选条件下暂无检查记录" @row-click="openInspector" style="cursor:pointer">
             <el-table-column label="排名" width="70">
               <template #default="{ $index }"><span style="color:#60a5fa;font-weight:700">{{ $index + 1 }}</span></template>
             </el-table-column>
@@ -287,7 +287,7 @@ export default {
           </el-table>
         </el-tab-pane>
         <el-tab-pane label="车间排名">
-          <el-table :data="s.coDepts" stripe max-height="320" empty-text="所选条件下暂无检查记录" @row-click="openCoDept" style="cursor:pointer">
+          <el-table :data="s.coDepts" stripe empty-text="所选条件下暂无检查记录" @row-click="openCoDept" style="cursor:pointer">
             <el-table-column label="排名" width="70">
               <template #default="{ $index }"><span style="color:#a78bfa;font-weight:700">{{ $index + 1 }}</span></template>
             </el-table-column>
