@@ -858,11 +858,14 @@ export const api = {
   // ---------- 缓存 ----------
   // 后台预热：登录后把各集合提前取回，之后切换页面/打开弹窗即可即时渲染。
   // 不 await、失败静默，绝不阻塞登录流程。
+  // v1.0.48：预热切轻量投影源——原来预热全量 hazards(1.75MB)+全量 message(3.51MB)，
+  // 每次登录后台狂拉 ~6MB 挤占带宽（首屏/页面切换被抢慢），且全量源现在只有导出在用。
+  // 改为预热列表页真实消费的 hazardsList(0.61MB)/messagesList(1.19MB) 缓存键。
   warmCache: () => {
+    hazardsListAll().catch(() => null);
+    messagesListAll().catch(() => null);
     const jobs = [
-      ['hazards', {}],
       ['users', {}],
-      ['message', {}],
       ['departments', {}],
       [ANN_COL, { docType: DOC_TYPE.ANN }],
       ['suggestions', { isDeleted: { $ne: true } }],
@@ -936,6 +939,8 @@ export const api = {
       flags,
       updateBy: (operator && (operator.username || operator.name)) || '',
       updateTime: new Date().toISOString(),
+      // v1.0.48：同时带 operator（云端 APK 通道读它）与 __operator（历史载荷），双通道保兼容
+      operator: (operator && operator.username) || '',
       __operator: {
         username: (operator && operator.username) || '',
         name: (operator && operator.name) || '',
