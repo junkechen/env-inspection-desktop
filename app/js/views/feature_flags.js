@@ -169,7 +169,9 @@ export default {
           };
         }
         await api.updateFeatureFlags(flags, operator);
-        ElementPlus.ElMessage.success('功能开关已保存，各端下次拉取配置后生效');
+        // v1.0.47：本端即时生效——保存成功后立刻刷新本机开关表，菜单/入口跟随，无需重启
+        try { store.featureFlags = flags; } catch (e) { /* 理论不抛 */ }
+        ElementPlus.ElMessage.success('功能开关已保存，本端即时生效，其他端拉取配置后生效');
         load();
       } catch (e) {
         ElementPlus.ElMessage.error('保存失败：' + ((e && e.message) || '未知错误'));

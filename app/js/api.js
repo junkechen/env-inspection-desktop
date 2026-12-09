@@ -217,6 +217,17 @@ function filterSortHazards(all, params) {
   return [...list].sort((a, b) => fmt(b.createdAt).localeCompare(fmt(a.createdAt)));
 }
 
+// 消息列表数据源（v1.0.47）：云端 messagesList 标量投影（剔除 issueData 隐患快照等大字段，
+// content 截 160）。全量 query{collection:'message'} 实测 4507 条≈6.0MB 已超网关 6MB 上限
+// （FUNCTIONS_INVOCATION_FAILED 以 HTTP 400 返回 → 仪表盘五路并行整体失败 → 全界面无数据）。
+// isRead 标量保留，未读数/已读标记逻辑不变；写操作（已读/催办）后既有前缀失效照常覆盖。
+function messagesListAll() {
+  return cached(collectionKey('messageList', {}), async () => {
+    const r = await rpc('messagesList', {});
+    return r.data || [];
+  }, { ttl: COLLECTION_TTL.message || 60000, persist: COLLECTION_PERSIST.message !== false });
+}
+
 // 公告集合未创建时，云端 add 返回 -10「添加失败，未返回ID」。
 // 这个原始提示对使用者毫无指引，这里翻译成可执行的排查建议。
 function annAddHint(e) {
@@ -458,7 +469,8 @@ export const api = {
   // 此前误写为 messages（复数，实为 0 条空集合），导致消息列表全空。
   // 未读字段是 isRead(boolean)，不是 read/status。
   messages: async (params = {}) => {
-    const all = await queryCollection('message');
+    // v1.0.47：数据源切云端 messagesList 标量投影（见 messagesListAll 注释）
+    const all = await messagesListAll();
     let list = all.slice();
     if (params.read === 'false' || params.read === false) {
       list = list.filter(m => m.isRead !== true);

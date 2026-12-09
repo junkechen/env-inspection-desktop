@@ -31,7 +31,8 @@ const { createApp, computed, watch, onMounted, ref } = Vue;
 
 const menus = [
   { path: '/', title: '仪表盘', icon: 'Odometer' },
-  { path: '/announcements', title: '公告栏', icon: 'Notification' },
+  // 公告栏（对齐 APK：功能开关 announcement 总开关，关闭即全员隐藏含 admin）
+  { path: '/announcements', title: '公告栏', icon: 'Notification', flag: 'announcement' },
   { path: '/hazards', title: '隐患管理', icon: 'Warning' },
   // 仅管理员可见（权限漏洞修复：此前普通用户也能进用户管理改人/审批）
   { path: '/users', title: '用户管理', icon: 'User', adminOnly: true },
@@ -49,18 +50,19 @@ const menus = [
   // 业务类型 / 隐患类别字典维护 —— 仅管理员，字典新增后还要回用户管理赋权
   { path: '/config', title: '配置管理', icon: 'Setting', adminOnly: true },
   // ===== v1.0.45 新增：对齐 APK v3.7.76 =====
-  // 风险排查·按单检查（检查人可见；按功能开关 checklist_safe/checklist_env 控制业务线）
-  { path: '/checklist', title: '风险排查', icon: 'Finished' },
+  // 风险排查·按单检查（检查人可见；按功能开关 checklist_safe/checklist_env 控制业务线，
+  // 两条线全关 → 菜单隐藏；v1.0.47 起电脑端跟随开关）
+  { path: '/checklist', title: '风险排查', icon: 'Finished', flag: 'checklist_any' },
   // 总览驾驶舱（对齐 overview_screen：首页数据概览）
-  { path: '/overview', title: '总览驾驶舱', icon: 'DataBoard' },
+  { path: '/overview', title: '总览驾驶舱', icon: 'DataBoard', flag: 'overview_screen' },
   // 车间自查问题排行榜（对齐 workshop_ranking_screen v3.7.54+）
-  { path: '/ranking', title: '车间自查排名', icon: 'Trophy' },
+  { path: '/ranking', title: '车间自查排名', icon: 'Trophy', flag: 'leaderboard' },
   // 公司级检查排名/清单（对齐 company_inspection_screen v3.7.54+）
   { path: '/company-inspection', title: '公司级检查', icon: 'Aim', safetyEnvOnly: true },
   // 重污染天气应急（对齐 emergency_screens：签收/打卡/车辆上报 + 减排看板）
   { path: '/emergency', title: '重污染应急', icon: 'Sunny' },
-  // 双随机抽签名单池（仅管理员，对齐 double_random_pool_screen）
-  { path: '/double-random', title: '双随机名单池', icon: 'Grid', adminOnly: true },
+  // 双随机抽签名单池（仅管理员，对齐 double_random_pool_screen；两条业务线全关 → 菜单隐藏）
+  { path: '/double-random', title: '双随机名单池', icon: 'Grid', adminOnly: true, flag: 'double_random_any' },
   // 功能开关（仅管理员，对齐 feature_flags_screen）
   { path: '/feature-flags', title: '功能开关', icon: 'Switch', adminOnly: true }
 ];
@@ -88,6 +90,30 @@ const viewMap = {
   '/double-random': DoubleRandom,
   '/feature-flags': FeatureFlags
 };
+
+// ===== v1.0.47 功能开关求值（对齐 APK hasFeature 口径） =====
+// flags: { <key>: {enabled, scope, roles, users} }；未配置 = 开启（fail-open，不锁界面）；
+// enabled=false 对所有人隐藏（含 admin 无豁免，与 APK 一致，admin 从功能开关页重开）。
+// scope: all(全员) | roles(按角色) | users(按白名单，username 或 name 命中即算)。
+// 特殊键 '<base>_any'：base_safe / base_env 任一开启即算开启（业务线聚合入口）。
+function flagEnabled(key) {
+  if (key && key.endsWith('_any')) {
+    const base = key.slice(0, -4);
+    return flagEnabled(base + '_safe') || flagEnabled(base + '_env');
+  }
+  const def = (store.featureFlags || {})[key];
+  if (!def) return true;
+  if (def.enabled === false) return false;
+  const scope = def.scope || 'all';
+  if (scope === 'all') return true;
+  const u = store.user || {};
+  if (scope === 'roles') return (def.roles || []).indexOf(u.role) >= 0;
+  if (scope === 'users') {
+    const list = def.users || [];
+    return list.indexOf(u.username || '') >= 0 || list.indexOf(u.name || '') >= 0;
+  }
+  return true;
+}
 
 const ErrorBox = {
   props: ['title', 'detail'],
@@ -168,10 +194,12 @@ const App = {
     });
     const initial = computed(() => ((store.user && store.user.name) || '?').slice(0, 1));
     // 菜单按角色过滤：adminOnly 项（用户管理/配置）只对管理员显示；
-    // safetyEnvOnly 项（模块考核落实单）只对安环部（含管理员）显示
+    // safetyEnvOnly 项（模块考核落实单）只对安环部（含管理员）显示；
+    // v1.0.47：flag 项（公告栏/风险排查/总览/排名/双随机）跟随功能开关，关闭即隐藏（含 admin）
     const visibleMenus = computed(() => menus.filter((m) =>
       (!m.adminOnly || canManageUsers(store.user)) &&
-      (!m.safetyEnvOnly || isSafetyEnvStaff(store.user))
+      (!m.safetyEnvOnly || isSafetyEnvStaff(store.user)) &&
+      (!m.flag || flagEnabled(m.flag))
     ));
     // 只在确实归属多个科室时才给切换入口 —— 单人单科室的用户不该看到选择器
     const myDepts = computed(() => availableDepts(store.user).map(deptInfo));
@@ -237,6 +265,12 @@ const App = {
         ElementPlus.ElMessage.warning('部门管理仅限管理员使用');
         navigate('/');
       }
+      // 功能开关守卫（v1.0.47）：被关功能的菜单已隐藏，这里防手输地址直达
+      const md = menus.find((x) => x.path === topPath(p));
+      if (store.user && md && md.flag && !flagEnabled(md.flag)) {
+        ElementPlus.ElMessage.warning('「' + md.title + '」已被管理员关闭');
+        navigate('/');
+      }
     });
     onMounted(async () => {
       console.log('[app] mounted. user=', store.user ? store.user.username : null, 'route=', route.path);
@@ -249,6 +283,7 @@ const App = {
         // 此前 unread 拉取被 await，串行阻塞了 syncConfig，弱网下登录后首屏明显变慢。
         syncCurrentUser();
         syncConfig();
+        syncFeatureFlags();
         api.messages({ read: 'false' })
           .then((r) => { store.unread = r.unread; console.log('[app] unread messages:', r.unread); })
           .catch((e) => console.error('[app] 拉取未读消息失败:', e.message));
@@ -273,15 +308,27 @@ const App = {
       if (!store.user) return;
       try { await loadConfig(true); } catch (e) { console.warn('[app] 同步配置字典失败（沿用内置字典）:', e && e.message); }
     }
+    // 功能开关同步（v1.0.47）：与字典同频 DSM（60 秒）；失败保持上次配置（fail-open 不锁界面）。
+    // 功能开关页保存后也会立即刷新本表，菜单/入口即时跟随，无需重启。
+    let flagsTimer = null;
+    async function syncFeatureFlags() {
+      if (!store.user) return;
+      try {
+        const r = await api.getFeatureFlags();
+        store.featureFlags = r.flags || {};
+        console.log('[app] 功能开关已同步:', Object.keys(store.featureFlags).length, '项');
+      } catch (e) { console.warn('[app] 同步功能开关失败（沿用上次配置）:', e && e.message); }
+    }
     if (typeof window !== 'undefined') {
-      window.addEventListener('focus', () => { syncCurrentUser(); syncConfig(); });
+      window.addEventListener('focus', () => { syncCurrentUser(); syncConfig(); syncFeatureFlags(); });
       userSyncTimer = setInterval(() => syncCurrentUser(), 60 * 1000);
       configTimer = setInterval(() => syncConfig(), 60 * 1000);
+      flagsTimer = setInterval(() => syncFeatureFlags(), 60 * 1000);
     }
 
     // 登录成功（store.user 由 null 变为用户）时同样预热，
     // 否则本次会话第一个页面仍要等网络。
-    watch(() => store.user, (u) => { if (u) api.warmCache(); });
+    watch(() => store.user, (u) => { if (u) { api.warmCache(); syncFeatureFlags(); } });
 
     window.__setFatalError = (title, detail) => { fatalError.value = { title, detail }; };
 

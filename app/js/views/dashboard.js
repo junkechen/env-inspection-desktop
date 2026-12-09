@@ -785,7 +785,9 @@ export default {
         // （业务→科室映射已保证数据隔离：SAFE=AQ，SAVING/ENV=JN）。
         const [hr, m, annR, ur, dr] = await Promise.all([
           api.hazards({ page: 1, size: 0 }),
-          api.messages({}),
+          // v1.0.47：messages 必须兜底——它一失败整个 Promise.all 全 Reject，
+          // 五路数据全部丢弃 → 首页全空（message 曾超网关 6MB 上限引发过全界面无数据）
+          api.messages({}).catch(e => { console.warn('[dashboard] messages 加载失败:', e && e.message); return null; }),
           api.announcements({ includeExpired: true }),
           api.users({ page: 1, size: 0 }).catch(e => { console.warn('[dashboard] users 加载失败:', e && e.message); return null; }),
           api.departments().catch(e => { console.warn('[dashboard] departments 加载失败:', e && e.message); return null; })
@@ -799,10 +801,10 @@ export default {
         deptStandards = ((dr || []).map(d => d && d.name)).filter(Boolean);
         applyBiz();
         store.unread = s.unreadMessages || 0;
-        const visible = filterMessagesByUser(user, m.list || []);
+        const visible = filterMessagesByUser(user, (m && m.list) || []);
         messages.value = visible.slice(0, 6);
         // 未读：管理员沿用 api.stats 的口径（全部消息未读数）；普通用户按可见消息
-        if (isAdmin(user)) store.unread = (m.list || []).filter(x => x.isRead === false).length;
+        if (isAdmin(user)) store.unread = ((m && m.list) || []).filter(x => x.isRead === false).length;
         else store.unread = visible.filter(x => x.isRead !== true).length;
         await loadAnnouncements(user, annR);
         // 取缓存中数据的真实取数时刻，而不是本次渲染时刻：

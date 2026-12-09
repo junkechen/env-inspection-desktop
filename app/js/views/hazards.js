@@ -60,7 +60,7 @@ export default {
       <el-button :icon="Refresh" @click="reset">重置</el-button>
       <el-tag v-if="overdueOnly" type="danger" effect="dark" closable @close="overdueOnly=false;search()" style="margin-left:10px">仅显示已逾期</el-tag>
       <span class="spacer"></span>
-      <el-button v-if="canCreate(me)" type="success" :icon="Plus" @click="openCreate">新增隐患</el-button>
+      <el-button v-if="canCreate(me) && reportEntryAllowed" type="success" :icon="Plus" @click="openCreate">新增隐患</el-button>
       <el-button type="warning" :icon="Download" :loading="exporting" @click="exportExcel">导出Excel</el-button>
       <el-button type="danger" :icon="Printer" :loading="exporting" @click="exportPdf">导出PDF</el-button>
     </div>
@@ -318,6 +318,22 @@ export default {
 
     // 当前登录用户（权限判断用）
     const me = computed(() => store.user || {});
+
+    // 上报入口白名单（v1.0.47 对齐 APK hazards_report 开关）：enabled=false 全员隐藏（含 admin）；
+    // scope=users 仅名单内（username/name 命中）；scope=roles 仅列角色；未配置 = 放行
+    const reportEntryAllowed = computed(() => {
+      const f = (store.featureFlags || {}).hazards_report;
+      if (!f) return true;
+      if (f.enabled === false) return false;
+      const u = me.value || {};
+      const scope = f.scope || 'all';
+      if (scope === 'users') {
+        const list = f.users || [];
+        return list.indexOf(u.username || '') >= 0 || list.indexOf(u.name || '') >= 0;
+      }
+      if (scope === 'roles') return (f.roles || []).indexOf(u.role) >= 0;
+      return true;
+    });
 
     // 可编辑/撤回：发起人( reporter )或管理员，且处于待处理/整改中（对齐 APK 撤回与编辑口径）
     function canModify(user, issue) {
@@ -855,7 +871,7 @@ export default {
     return {
       STATUS_OPTS, SEVERITY_OPTS, BUSINESS_OPTS: bizOpts, CATEGORY_OPTS: categoryOpts, STATUS_MAP, SEVERITY_MAP, ROLE_MAP, list, total, page, size, loading,
       kw, filterStatus, filterBusiness, filterDept, filterSeverity, depts, rectifiers, me, singleBusiness, bizFilterOpts, bizCreateOpts,
-      canCreate, canUrgeIssue, canStartRectify, canSubmitRectify, canReviewIssue, canModify, canRecall,
+      canCreate, canUrgeIssue, canStartRectify, canSubmitRectify, canReviewIssue, canModify, canRecall, reportEntryAllowed,
       detailVisible, current, newStatus, rectifyNote, remindVisible, remindContent, feedbackVisible, feedbackPhotos, createVisible, editId, saving, uploading, exporting, overdueOnly, form,
       reassignVisible, reassignTarget, reassignId,
       search, reset, onPage, onSize, openDetail, startRectify, submitRectify, reviewIssue, onFeedbackUpload, onDetailFeedbackUpload, removeFeedbackPhoto, openFeedback, onCreateUpload, openRemind, sendRemind, openCreate, openEdit, create, recall, openReassign, onReassignChange, reassign,

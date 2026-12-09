@@ -13,7 +13,10 @@ export const store = reactive({
   backHandler: null,
   pendingHazardFilter: null,
   // 仪表盘点击某条催办「详情」时，记录 id，跳转催办页后自动打开详情
-  pendingMessageId: null
+  pendingMessageId: null,
+  // 功能开关（v1.0.47，对齐 APK kFeatureRegistry）：appConfig key='feature_flags' 的 flags 映射。
+  // 未加载/加载失败时保持 {}，所有开关按「未配置=开启」放行（fail-open，不会把界面锁死）。
+  featureFlags: {}
 });
 
 export function setUser(u) { store.user = u; }
