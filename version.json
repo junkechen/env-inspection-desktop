@@ -1,7 +1,7 @@
 {
-  "version": "1.0.44",
-  "exeName": "GZInspection_v1.0.44.exe",
-  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.44.exe",
-  "notes": "v1.0.44 仪表盘榜单展示优化：\n①车间自查排行榜去掉 320px 内部滚动限制，默认全部车间完整显示（此前第 1 名需滚动才能看到）。\n②公司级检查排名「检查人排名」「车间排名」两个页签同步去掉内部滚动限制，与自查榜口径一致。\n③问题明细清单与弹窗内表格保留内部滚动（行数不可控，避免页面无限拉长）。",
-  "publishedAt": "2026-12-01"
+  "version": "1.0.45",
+  "exeName": "GZInspection_v1.0.45.exe",
+  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.45.exe",
+  "notes": "v1.0.45 功能对齐手机端 v3.7.76：\n①新增风险排查·按单检查（与手机端/小程序同契约，异常项必填说明、本周期免检）。\n②新增总览驾驶舱（生态健康度/KPI五卡/业务分类分布，对齐手机端 overview）。\n③新增车间自查问题排行榜与公司级检查独立页（与仪表盘榜单同口径，来源互斥）。\n④新增重污染天气应急台账中心（应急事件/减排看板/红头文件签收/措施打卡/车辆上报/公示牌/协议/照片索引，与 APK em_* 十集合同契约）。\n⑤新增双随机名单池管理（ENV/SAFE 两池成员+说明编辑）。\n⑥新增功能开关中心（kFeatureRegistry 九开关，全员/按角色/按白名单三档，关闭即全员隐藏）。\n⑦部门管理新增同名防重复校验（对齐手机端 v3.7.53 口径）。",
+  "publishedAt": "2026-12-09"
 }

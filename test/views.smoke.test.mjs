@@ -189,7 +189,15 @@ const views = [
   ['AI隐患识别 ai_hazard', '../app/js/views/ai_hazard.js'],
   ['模块考核落实单 assessments', '../app/js/views/assessments.js'],
   ['作业票签批 work_permits', '../app/js/views/work_permits.js'],
-  ['安全教育培训 trainings', '../app/js/views/trainings.js']
+  ['安全教育培训 trainings', '../app/js/views/trainings.js'],
+  // v1.0.45 新增（对齐 APK v3.7.76）
+  ['风险排查 checklist', '../app/js/views/checklist.js'],
+  ['总览驾驶舱 overview', '../app/js/views/overview.js'],
+  ['车间自查排名 ranking', '../app/js/views/ranking.js'],
+  ['公司级检查 company_inspection', '../app/js/views/company_inspection.js'],
+  ['重污染应急 emergency', '../app/js/views/emergency.js'],
+  ['双随机名单池 double_random', '../app/js/views/double_random.js'],
+  ['功能开关 feature_flags', '../app/js/views/feature_flags.js']
 ];
 
 for (const [label, path] of views) {

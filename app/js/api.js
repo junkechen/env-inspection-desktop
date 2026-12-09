@@ -847,5 +847,84 @@ export const api = {
   // 注意前缀必须带科室（cachePrefix），否则命中不到实际键值
   refreshCache: (collection) => invalidate(cachePrefix(collection)),
   // 清空本应用写入的全部本地缓存
-  clearCache: () => invalidate('')
+  clearCache: () => invalidate(''),
+
+  // ==================== v1.0.45 新增：对齐 APK v3.7.76 ====================
+  // 以下 6 个模块为电脑端补齐手机端功能：风险排查 / 功能开关 / 双随机池 / 用户轻量投影
+  // （重污染应急台账复用通用 query/add，无需新 action）
+
+  /**
+   * 用户轻量投影（v3.7.69 云端 usersList）：仅返回无密码字段的用户列表。
+   * 用途：双随机池成员选择、用户管理数据源。不传参 = 全量（平台管理端口径）。
+   */
+  usersList: async () => {
+    const r = await rpc('usersList', {});
+    return r.data || [];
+  },
+
+  /**
+   * 风险排查·按单检查（APK checklist_screen.dart v3.7.67+，小程序同契约）。
+   * getMyCheckTasks(data:{status, userId}) → {code,list}
+   *   status: pending(待检查) | completed(已完成) | all(全部)
+   *   userId 必传：双随机单仅检查人本人可见/可提交（v3.7.70）；自检单按车间共享
+   * submitCheckTask(data:{taskKey, items, status, completedBy, userId, exemptReason})
+   *   item.result ∈ ok(正常)/issue(异常)/skip(免检)；异常 remark 必填
+   */
+  getMyCheckTasks: async (status, userId) => {
+    const r = await rpc('getMyCheckTasks', { data: { status, userId } });
+    return r.list || [];
+  },
+  submitCheckTask: async (payload) => {
+    const r = await rpc('submitCheckTask', { data: payload });
+    return r;
+  },
+
+  /**
+   * 功能开关（appConfig key='feature_flags'，与 APK feature_flags_screen 同契约）。
+   * 文档结构：{ key:'feature_flags', flags:{ <key>:{enabled,scope,roles,users} }, version, updatedBy }
+   * scope ∈ all(全员) | roles(按角色) | users(按白名单)
+   */
+  getFeatureFlags: async () => {
+    const all = [];
+    try { all = await queryCollection('appConfig'); } catch (e) { return { flags: {}, version: 0, updatedBy: '' }; }
+    const doc = (all || []).find((d) => d && d.key === 'feature_flags');
+    if (!doc) return { flags: {}, version: 0, updatedBy: '' };
+    return { flags: doc.flags || {}, version: doc.version || 0, updatedBy: doc.updatedBy || '' };
+  },
+  updateFeatureFlags: async (flags, operator) => {
+    const payload = {
+      key: 'feature_flags',
+      flags,
+      updateBy: (operator && (operator.username || operator.name)) || '',
+      updateTime: new Date().toISOString(),
+      __operator: {
+        username: (operator && operator.username) || '',
+        name: (operator && operator.name) || '',
+        role: (operator && operator.role) || ''
+      }
+    };
+    // 无 _id 时由云端自动建档（updateFeatureFlags 是 upsert action）
+    const r = await rpc('updateFeatureFlags', { data: payload });
+    invalidate(cachePrefix('appConfig'));
+    return r;
+  },
+
+  /**
+   * 双随机抽签名单池（appConfig key='doubleRandom_pools'，与 APK 同契约）。
+   * pools: { ENV:{members:[username...], note}, SAFE:{members, note} }
+   * members 存 username（云端 matchUser 兼容 username/name 双匹配）
+   */
+  getDoubleRandomPools: async () => {
+    const r = await rpc('getDoubleRandomPools', { data: {} });
+    return r.pools || { ENV: { members: [], note: '' }, SAFE: { members: [], note: '' } };
+  },
+  updateDoubleRandomPools: async (pools, operator) => {
+    const r = await rpc('updateDoubleRandomPools', {
+      data: {
+        pools,
+        operator: (operator && (operator.username || operator.name)) || ''
+      }
+    });
+    return r;
+  }
 };

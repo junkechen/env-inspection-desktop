@@ -170,6 +170,10 @@ export default {
     async function save() {
       const name = String(form.name || '').trim();
       if (!name) { ElMessage.warning('部门名称不能为空'); return; }
+      // v3.7.59 防重复：新增/改名均校验同名未删除部门（对齐手机端 v3.7.53 口径）
+      const dup = list.value.find(d => d.name === name && d._id !== (editingRow.value && editingRow.value._id)
+        && (d.status || 'active') !== 'deleted');
+      if (dup) { ElMessage.warning('已存在同名部门「' + name + '」，请直接使用或先删除重名部门'); return; }
       if (editingRow.value && form.parentId) {
         if (form.parentId === editingRow.value._id || isDescendantOf(editingRow.value._id, form.parentId)) {
           ElMessage.warning('上级部门不能选择自己或自己的下级');

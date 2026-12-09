@@ -18,6 +18,14 @@ import AiHazard from './views/ai_hazard.js';
 import Assessments from './views/assessments.js';
 import WorkPermits from './views/work_permits.js';
 import Trainings from './views/trainings.js';
+// v1.0.45 新增：对齐 APK v3.7.76 的 7 个模块
+import Checklist from './views/checklist.js';
+import Overview from './views/overview.js';
+import Ranking from './views/ranking.js';
+import CompanyInspection from './views/company_inspection.js';
+import Emergency from './views/emergency.js';
+import FeatureFlags from './views/feature_flags.js';
+import DoubleRandom from './views/double_random.js';
 
 const { createApp, computed, watch, onMounted, ref } = Vue;
 
@@ -39,7 +47,22 @@ const menus = [
   { path: '/work-permits', title: '作业票签批', icon: 'Tickets' },
   { path: '/trainings', title: '安全教育培训', icon: 'Reading' },
   // 业务类型 / 隐患类别字典维护 —— 仅管理员，字典新增后还要回用户管理赋权
-  { path: '/config', title: '配置管理', icon: 'Setting', adminOnly: true }
+  { path: '/config', title: '配置管理', icon: 'Setting', adminOnly: true },
+  // ===== v1.0.45 新增：对齐 APK v3.7.76 =====
+  // 风险排查·按单检查（检查人可见；按功能开关 checklist_safe/checklist_env 控制业务线）
+  { path: '/checklist', title: '风险排查', icon: 'Finished' },
+  // 总览驾驶舱（对齐 overview_screen：首页数据概览）
+  { path: '/overview', title: '总览驾驶舱', icon: 'DataBoard' },
+  // 车间自查问题排行榜（对齐 workshop_ranking_screen v3.7.54+）
+  { path: '/ranking', title: '车间自查排名', icon: 'Trophy' },
+  // 公司级检查排名/清单（对齐 company_inspection_screen v3.7.54+）
+  { path: '/company-inspection', title: '公司级检查', icon: 'Aim', safetyEnvOnly: true },
+  // 重污染天气应急（对齐 emergency_screens：签收/打卡/车辆上报 + 减排看板）
+  { path: '/emergency', title: '重污染应急', icon: 'Sunny' },
+  // 双随机抽签名单池（仅管理员，对齐 double_random_pool_screen）
+  { path: '/double-random', title: '双随机名单池', icon: 'Grid', adminOnly: true },
+  // 功能开关（仅管理员，对齐 feature_flags_screen）
+  { path: '/feature-flags', title: '功能开关', icon: 'Switch', adminOnly: true }
 ];
 
 const viewMap = {
@@ -55,7 +78,15 @@ const viewMap = {
   '/assessments': Assessments,
   '/work-permits': WorkPermits,
   '/trainings': Trainings,
-  '/config': Config
+  '/config': Config,
+  // ===== v1.0.45 新增 =====
+  '/checklist': Checklist,
+  '/overview': Overview,
+  '/ranking': Ranking,
+  '/company-inspection': CompanyInspection,
+  '/emergency': Emergency,
+  '/double-random': DoubleRandom,
+  '/feature-flags': FeatureFlags
 };
 
 const ErrorBox = {

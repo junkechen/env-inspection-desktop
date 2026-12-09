@@ -442,3 +442,52 @@ body {
 .qb-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 12px; }
 .qb-stat { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 10px; padding: 12px 14px; color: var(--c-text-soft); font-size: 12px; }
 .qb-stat b { display: block; color: #fff; font-size: 22px; margin-top: 4px; }
+
+
+/* ---------- v1.0.45 新模块（风险排查/驾驶舱/榜单/应急/开关/名单池） ---------- */
+.check-item { padding: 12px 14px; border: 1px solid var(--c-border); border-radius: 10px; margin-bottom: 10px; background: rgba(255,255,255,.02); }
+.check-item:hover { border-color: rgba(0,229,160,.35); }
+
+.rank-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: rgba(148,163,184,.14); color: var(--c-text-soft);
+  font-weight: 700; font-size: 13px;
+}
+.rank-badge.rank-1 { background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #1a1206; box-shadow: 0 0 12px rgba(245,158,11,.4); }
+.rank-badge.rank-2 { background: linear-gradient(135deg, #cbd5e1, #94a3b8); color: #10151f; }
+.rank-badge.rank-3 { background: linear-gradient(135deg, #d97706, #b45309); color: #fff5e6; }
+
+/* 总览驾驶舱 hero（对齐手机端绿色基调 10B981） */
+.ov-hero {
+  display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+  background: linear-gradient(120deg, rgba(16,185,129,.16), rgba(20,28,45,.9) 55%);
+  border: 1px solid rgba(16,185,129,.35);
+  box-shadow: 0 0 24px rgba(16,185,129,.12);
+}
+.ov-hero-left { flex: 1; min-width: 180px; }
+.ov-hero-title { font-size: 20px; font-weight: 700; color: #fff; letter-spacing: 1px; }
+.ov-hero-sub { color: var(--c-text-soft); font-size: 13px; margin-top: 6px; }
+.ov-hero-center { display: flex; align-items: center; justify-content: center; }
+.ov-hero-right { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 10px; }
+.ov-hero-kv { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 12px; background: rgba(0,0,0,.22); border-radius: 8px; }
+.ov-hero-kv span { color: var(--c-text-soft); font-size: 13px; }
+.ov-hero-kv b { color: #fff; font-size: 22px; }
+
+.ov-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 12px 0; }
+.ov-kpi { cursor: pointer; text-align: center; padding: 16px 10px 12px; transition: transform .15s, box-shadow .15s; }
+.ov-kpi:hover { transform: translateY(-2px); box-shadow: 0 0 18px rgba(0,229,160,.18); }
+.ov-kpi-num { font-size: 30px; font-weight: 700; line-height: 1.2; }
+.ov-kpi-label { color: var(--c-text); font-size: 13px; margin-top: 4px; font-weight: 600; }
+.ov-kpi-desc { color: var(--c-text-soft); font-size: 11px; margin-top: 2px; }
+.st-pending { color: var(--c-warning); }
+.st-processing { color: var(--c-accent); }
+.st-reviewing { color: var(--c-purple); }
+.st-closed { color: var(--c-success); }
+.st-total { color: var(--c-primary); }
+
+/* 深色下 el-tabs 内容区微调（新页面用到） */
+.el-tabs__item { color: var(--c-text-soft); }
+.el-tabs__item.is-active { color: var(--c-primary); }
+.el-tabs__active-bar { background-color: var(--c-primary); }
+.el-tabs__nav-wrap::after { background-color: var(--c-border); }
