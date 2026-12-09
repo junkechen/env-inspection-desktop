@@ -757,8 +757,9 @@ export default {
       return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
     }
     async function fetchAllForExport() {
-      // 按当前筛选取全部数据（size=0 返回不分页全量），再按角色过滤（非管理员只导自己相关的）
-      const r = await api.hazards({
+      // v1.0.46：导出走 hazardsFull 全量（photos 内嵌图片 + 完整 description）——
+      // api.hazards 已切 hazardsList 标量投影（description 截 90、无 photos），不满足导出需求
+      const r = await api.hazardsFull({
         page: 1, size: 0,
         status: filterStatus.value, department: filterDept.value,
         severity: filterSeverity.value, keyword: kw.value

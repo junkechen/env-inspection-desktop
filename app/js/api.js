@@ -189,6 +189,34 @@ function queryCollection(collection, query = {}, opts = {}) {
   }, opts));
 }
 
+// 台账列表数据源（v1.0.46）：云端 hazardsList 标量投影（19 标量字段，title 截 60/description 截 90，
+// 不含 photos 等大字段）。替代全量 queryCollection('hazards')：1227 条实测 1.75MB→0.61MB（省 65%），
+// 数据增长后远离网关 6MB 单响应上限（12-02 曾因此整页报红）。与手机端/小程序共用同一 action。
+// 缓存键前缀仍为 col:DEPT:hazards，写操作后 invalidate(cachePrefix('hazards')) 一并失效。
+function hazardsListAll() {
+  return cached(collectionKey('hazardsList', {}), async () => {
+    const r = await rpc('hazardsList', {});
+    return r.data || [];
+  }, { ttl: COLLECTION_TTL.hazards || 60000, persist: COLLECTION_PERSIST.hazards !== false });
+}
+
+// hazards/hazardsFull 共用的过滤 + 排序（保持原 api.hazards 口径：状态/部门/类别/等级/关键词 + 创建时间倒序）
+function filterSortHazards(all, params) {
+  const kw = (params.keyword || '').trim();
+  const list = (all || []).filter((h) => {
+    if (h.status === 'deleted' || h.isDeleted) return false;
+    if (params.status && params.status !== 'all' && h.status !== params.status) return false;
+    if (params.department && h.department !== params.department) return false;
+    if (params.category && h.category !== params.category) return false;
+    if (params.severity && h.severity !== params.severity) return false;
+    if (kw && !(fmt(h.title).includes(kw) || fmt(h.description).includes(kw) || fmt(h.location).includes(kw) ||
+      fmt(h.department).includes(kw) || fmt(h.assigneeName).includes(kw))) return false;
+    return true;
+  });
+  // 默认按创建时间倒序
+  return [...list].sort((a, b) => fmt(b.createdAt).localeCompare(fmt(a.createdAt)));
+}
+
 // 公告集合未创建时，云端 add 返回 -10「添加失败，未返回ID」。
 // 这个原始提示对使用者毫无指引，这里翻译成可执行的排查建议。
 function annAddHint(e) {
@@ -361,7 +389,8 @@ export const api = {
   // 优先 updateMany 一次改完；云端未部署时降级逐条 update。返回更新条数。
   syncDeptRename: async (oldName, newName) => {
     if (!oldName || oldName === newName) return 0;
-    const all = await queryCollection('hazards');
+    // v1.0.46：只按 department 找 _id，标量投影足够（顺带省一次 1.75MB 全量拉取）
+    const all = await hazardsListAll();
     const ids = (all || []).filter(h => (h.department || '') === oldName).map(h => h._id);
     if (!ids.length) return 0;
     try {
@@ -386,23 +415,16 @@ export const api = {
   },
 
   // ---------- 隐患 ----------
+  // v1.0.46：列表数据源切云端 hazardsList 标量投影（见 hazardsListAll 注释）——
+  // 列表/仪表盘/排名/总览只消费标量字段，投影完全覆盖；详情/导出走全量（getHazard/hazardsFull）。
   hazards: async (params = {}) => {
-    // 注：云函数 query 已确认支持 $ne；这里仍在前端过滤 isDeleted 兼容脏数据
+    const all = await hazardsListAll();
+    return paginate(filterSortHazards(all, params), params.page, params.size);
+  },
+  // v1.0.46 新增：全量台账（含 photos/完整 description/updatedAt 等），供导出等需要大字段的场景
+  hazardsFull: async (params = {}) => {
     const all = await queryCollection('hazards');
-    const kw = (params.keyword || '').trim();
-    let list = all.filter((h) => {
-      if (h.status === 'deleted' || h.isDeleted) return false;
-      if (params.status && params.status !== 'all' && h.status !== params.status) return false;
-      if (params.department && h.department !== params.department) return false;
-      if (params.category && h.category !== params.category) return false;
-      if (params.severity && h.severity !== params.severity) return false;
-      if (kw && !(fmt(h.title).includes(kw) || fmt(h.description).includes(kw) || fmt(h.location).includes(kw) ||
-        fmt(h.department).includes(kw) || fmt(h.assigneeName).includes(kw))) return false;
-      return true;
-    });
-    // 默认按创建时间倒序
-    list = [...list].sort((a, b) => fmt(b.createdAt).localeCompare(fmt(a.createdAt)));
-    return paginate(list, params.page, params.size);
+    return paginate(filterSortHazards(all, params), params.page, params.size);
   },
   createHazard: async (h) => {
     const r = await rpc('add', { collection: 'hazards', data: h });
@@ -414,10 +436,15 @@ export const api = {
     invalidate(cachePrefix('hazards'));
     return r;
   },
-  // 详情直接命中已缓存的集合，避免为单条数据再发一次网络请求
+  // 详情（v1.0.46）：改单条按需拉取（query{_id} 实测约 2KB，含 photos/updatedAt/验收意见全字段），
+  // 不再连带全量集合；仍走缓存（key 含 _id），写操作后随 hazards 前缀一并失效
   getHazard: async (id) => {
-    const all = await queryCollection('hazards');
-    return all.find((h) => String(h._id) === String(id)) || null;
+    if (!id) return null;
+    const rows = await cached(collectionKey('hazards', { _id: id }), async () => {
+      const r = await rpc('query', { collection: 'hazards', query: { _id: id } });
+      return r.data || [];
+    });
+    return (rows && rows[0]) || null;
   },
   remindHazard: async (id, content) => {
     const r = await rpc('sendReminder', { data: { issueId: id, content } });

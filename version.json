@@ -1,7 +1,7 @@
 {
-  "version": "1.0.45",
-  "exeName": "GZInspection_v1.0.45.exe",
-  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.45.exe",
-  "notes": "v1.0.45 功能对齐手机端 v3.7.76：\n①新增风险排查·按单检查（与手机端/小程序同契约，异常项必填说明、本周期免检）。\n②新增总览驾驶舱（生态健康度/KPI五卡/业务分类分布，对齐手机端 overview）。\n③新增车间自查问题排行榜与公司级检查独立页（与仪表盘榜单同口径，来源互斥）。\n④新增重污染天气应急台账中心（应急事件/减排看板/红头文件签收/措施打卡/车辆上报/公示牌/协议/照片索引，与 APK em_* 十集合同契约）。\n⑤新增双随机名单池管理（ENV/SAFE 两池成员+说明编辑）。\n⑥新增功能开关中心（kFeatureRegistry 九开关，全员/按角色/按白名单三档，关闭即全员隐藏）。\n⑦部门管理新增同名防重复校验（对齐手机端 v3.7.53 口径）。",
+  "version": "1.0.46",
+  "exeName": "GZInspection_v1.0.46.exe",
+  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.46.exe",
+  "notes": "v1.0.46 性能优化（台账数据源瘦身）：\n①隐患台账/仪表盘/排名/总览的数据源切换为云端轻量投影（hazardsList）：1227 条实测响应从 1.75MB 降至 0.61MB（省 65%），列表加载明显更快；数据量持续增长后不再触碰云端网关 6MB 单响应上限（修复 12-02 曾出现的列表页整页报红问题）。\n②隐患详情改为单条按需加载（单条约 2KB），打开详情不再连带全量台账数据，弱网下打开更快。\n③整改期限列补齐 deadline 字段（云端投影同步扩列），逾期判定与显示和手机端完全一致。\n④Excel/PDF 导出保持全量数据源（现场照片内嵌 + 完整描述不截断），导出质量与之前完全一致。",
   "publishedAt": "2026-12-09"
 }
