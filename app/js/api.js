@@ -966,8 +966,18 @@ export const api = {
    * members 存 username（云端 matchUser 兼容 username/name 双匹配）
    */
   getDoubleRandomPools: async () => {
+    // 云端返回：{code, pools:{ENV:{members,note},SAFE:{...}}, version, updatedBy, updatedAt}
+    // ⚠️ v1.0.50 修复：此前本函数只 return r.pools（=池本身），而视图 double_random.js
+    // 按 cfg.pools/cfg.updatedAt 二次解包 → 恒 undefined → 页面恒显空池；
+    // 用户在空池上重新勾选保存会把 SAFE 池清空（整文档重建）。现返回完整信息，
+    // 视图层 cfg.pools 解析正好对齐。
     const r = await rpc('getDoubleRandomPools', { data: {} });
-    return r.pools || { ENV: { members: [], note: '' }, SAFE: { members: [], note: '' } };
+    return {
+      pools: (r && r.pools) || null,
+      version: (r && r.version) || 0,
+      updatedBy: (r && r.updatedBy) || '',
+      updatedAt: (r && r.updatedAt) || ''
+    };
   },
   updateDoubleRandomPools: async (pools, operator) => {
     const r = await rpc('updateDoubleRandomPools', {

@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { store } from '../store.js';
 import { isAdmin } from '../permission.js';
+import { navigate } from '../router.js';
 
 // 双随机抽签名单池（独立页，对齐 APK double_random_pool_screen.dart）
 // appConfig key='doubleRandom_pools'：
@@ -9,6 +10,9 @@ import { isAdmin } from '../permission.js';
 // ⚠️ 教训（2026-12-09）：云端网关 update 对嵌套对象是 merge —— 覆盖该结构必须由云端
 // action 内部 remove+add 重建（updateDoubleRandomPools 已处理），前端只传完整 pools。
 // ENV 池=环保线抽签（公司+车间）、SAFE 池=安全线（公司级）。
+// ⚠️ 事故复盘（2026-12-10，v1.0.50 修）：api 层曾只 return r.pools，视图按 cfg.pools
+// 二次解包 → 恒 undefined → 页面恒显空池；用户在空池上重新勾选保存 → SAFE 池被空
+// 名单覆盖（ENV 丢 3 人）。已恢复数据（ENV 26/SAFE 6，version 5）+ 加载失败禁保存。
 export default {
   template: `
   <div>
@@ -16,6 +20,8 @@ export default {
     <p class="page-sub">按月抽签生成检查单的候选名单（ENV=环保线 / SAFE=安全线）；成员存工号，抽中后生成双随机检查单</p>
     <div class="toolbar">
       <el-button :icon="Refresh" @click="load" :loading="loading">刷新</el-button>
+      <!-- v1.0.50：双随机检查单执行/总览在「风险排查」页（freqType=random），此处直达 -->
+      <el-button type="primary" plain @click="goChecklist">查看双随机检查单</el-button>
       <span class="spacer"></span>
       <span class="page-sub" v-if="updatedAt">最近更新：{{ updatedAt }}<template v-if="updatedBy">（{{ updatedBy }}）</template></span>
     </div>
@@ -44,7 +50,12 @@ export default {
         </el-tab-pane>
       </el-tabs>
       <div style="margin-top:16px;display:flex;gap:10px">
-        <el-button type="primary" :loading="saving" :disabled="!isAdminUser" @click="save">保存名单池</el-button>
+        <el-tooltip :disabled="!error" content="名单池加载失败时禁止保存，防止用空名单覆盖云端真实数据" placement="top">
+          <span>
+            <el-button type="primary" :loading="saving" :disabled="!isAdminUser || !!error"
+              @click="save">保存名单池</el-button>
+          </span>
+        </el-tooltip>
         <el-alert v-if="!isAdminUser" title="仅管理员可修改名单池" type="info" :closable="false" style="padding:4px 12px" />
       </div>
     </div>
@@ -85,8 +96,8 @@ export default {
         pools.ENV.note = (p.ENV && p.ENV.note) || '';
         pools.SAFE.members = Array.isArray(p.SAFE && p.SAFE.members) ? p.SAFE.members.slice() : [];
         pools.SAFE.note = (p.SAFE && p.SAFE.note) || '';
-        // 版本/更新人：getDoubleRandomPools 返回 pools；更新时间从 appConfig 原文档拿不到就留空
-        updatedAt.value = (cfg && (cfg.updateTime || cfg.updatedAt)) || '';
+        // 版本/更新人：v1.0.50 起 api 层返回完整 {pools, version, updatedBy, updatedAt}
+        updatedAt.value = (cfg && (cfg.updatedAt || cfg.updateTime)) || '';
         updatedBy.value = (cfg && cfg.updatedBy) || '';
       } catch (e) {
         error.value = '名单池加载失败：' + ((e && e.message) || '未知错误');
@@ -119,9 +130,12 @@ export default {
       }
     }
 
+    function goChecklist() { navigate('/checklist'); }
+
     onMounted(load);
     return {
-      Refresh, tab, loading, saving, error, updatedAt, updatedBy, userOptions, pools, isAdminUser, load, save
+      Refresh, tab, loading, saving, error, updatedAt, updatedBy, userOptions, pools, isAdminUser,
+      load, save, goChecklist
     };
   }
 };

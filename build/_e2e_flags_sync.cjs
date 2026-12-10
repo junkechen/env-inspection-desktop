@@ -102,22 +102,53 @@ class CDP {
   })()`);
   console.log('当前菜单:', JSON.stringify(menuProbe.items));
 
-  // 云端 flags v27（scope=all）：announcement/checklist_safe/checklist_env/double_random_safe/
-  // double_random_env/overview_screen = false；leaderboard = true
-  const shouldHide = ['公告栏', '风险排查', '总览驾驶舱', '双随机名单池'];
-  const shouldShow = ['车间自查排名'];
-  for (const t of shouldHide) {
-    check('应隐藏：' + t, !menuProbe.items.some(x => x.includes(t)), menuProbe.items);
-  }
-  for (const t of shouldShow) {
-    check('应显示：' + t, menuProbe.items.some(x => x.includes(t)), menuProbe.items);
+  // 动态拉取云端 flags + 当前用户资料，在 Node 侧按桌面端同口径（含 roles/users scope）推导期望
+  const GW = 'https://anuanbu1-1-6gjqaydwd067dbb1-1421679372.ap-shanghai.app.tcloudbase.com/api';
+  const ENV_ID = 'anuanbu1-1-6gjqaydwd067dbb1';
+  const post = (body) => fetch(GW, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TCB-Env': ENV_ID },
+    body: JSON.stringify(body)
+  }).then((r) => r.json());
+  const fr = await post({ action: 'query', collection: 'appConfig', query: { key: 'feature_flags' } });
+  const flags = (((fr.data || [])[0] || {}).flags) || {};
+  const ur = await post({ action: 'usersList', data: {} });
+  const me = (ur.data || []).find((u) => u.name === '邴景国' || u.username === '邴景国') || {};
+  const ME = { username: me.username || '', name: me.name || '', role: me.role || '' };
+  console.log('登录用户角色推导:', JSON.stringify(ME));
+  const enabled = (k) => {
+    if (k && k.includes('||')) return k.split('||').some(enabled);
+    if (k && k.endsWith('_any')) return enabled(k.slice(0, -4) + '_safe') || enabled(k.slice(0, -4) + '_env');
+    const def = flags[k];
+    if (!def) return true; // fail-open
+    if (def.enabled === false) return false;
+    const scope = def.scope || 'all';
+    if (scope === 'all') return true;
+    if (scope === 'roles') return (def.roles || []).indexOf(ME.role) >= 0;
+    if (scope === 'users') {
+      const list = def.users || [];
+      return list.indexOf(ME.username) >= 0 || list.indexOf(ME.name) >= 0;
+    }
+    return true;
+  };
+  // 与 app.js menus 的 flag 标注一致
+  const flagMap = { '公告栏': 'announcement', '风险排查': 'checklist_any||double_random_any', '总览驾驶舱': 'overview_screen', '车间自查排名': 'leaderboard', '双随机名单池': 'double_random_any' };
+  for (const [title, key] of Object.entries(flagMap)) {
+    const want = enabled(key);
+    const got = menuProbe.items.some(x => x.includes(title));
+    check((want ? '应显示：' : '应隐藏：') + title, want === got, { want, got, items: menuProbe.items });
   }
 
-  // 路由守卫：手输被关功能的 hash 应被拦回首页
-  await cdp.eval(`(() => { location.hash = '#/announcements'; return true; })()`);
-  await sleep(2000);
-  const guard = await cdp.eval(`(() => ({ hash: location.hash, hasWarning: !!(document.querySelector('.el-message--warning') || [...document.querySelectorAll('.el-message')].some(x => /已被管理员关闭/.test(x.innerText || ''))) }))()`);
-  check('手输 #/announcements 被守卫拦截', guard.hash !== '#/announcements' || guard.hasWarning, guard);
+  // 路由守卫：任选一个应隐藏的 flag 页手输直达，应被拦回首页
+  const blockedMenu = Object.entries(flagMap).find(([title, key]) => !enabled(key));
+  if (blockedMenu) {
+    const hashPath = { '公告栏': '#/announcements', '风险排查': '#/checklist', '总览驾驶舱': '#/overview', '车间自查排名': '#/ranking', '双随机名单池': '#/double-random' }[blockedMenu[0]];
+    await cdp.eval(`(() => { location.hash = '${hashPath}'; return true; })()`);
+    await sleep(2000);
+    const guard = await cdp.eval(`(() => ({ hash: location.hash, hasWarning: !!(document.querySelector('.el-message--warning') || [...document.querySelectorAll('.el-message')].some(x => /已被管理员关闭/.test(x.innerText || ''))) }))()`);
+    check('手输 ' + hashPath + ' 被守卫拦截', guard.hash !== hashPath || guard.hasWarning, guard);
+  } else {
+    console.log('INFO  当前无被隐藏的 flag 菜单，跳过守卫用例');
+  }
 
   console.log(`\n结果：通过 ${pass} / 失败 ${fail}`);
   cdp.close(); chrome.kill(); server.close();

@@ -51,8 +51,10 @@ const menus = [
   { path: '/config', title: '配置管理', icon: 'Setting', adminOnly: true },
   // ===== v1.0.45 新增：对齐 APK v3.7.76 =====
   // 风险排查·按单检查（检查人可见；按功能开关 checklist_safe/checklist_env 控制业务线，
-  // 两条线全关 → 菜单隐藏；v1.0.47 起电脑端跟随开关）
-  { path: '/checklist', title: '风险排查', icon: 'Finished', flag: 'checklist_any' },
+  // 两条线全关 → 菜单隐藏；v1.0.47 起电脑端跟随开关；
+  // v1.0.50：双随机检查单（freqType=random）承载在本页，故 checklist 或 double_random
+  // 任一线开启即显示，否则双随机批次单在电脑端无执行界面）
+  { path: '/checklist', title: '风险排查', icon: 'Finished', flag: 'checklist_any||double_random_any' },
   // 总览驾驶舱（对齐 overview_screen：首页数据概览）
   { path: '/overview', title: '总览驾驶舱', icon: 'DataBoard', flag: 'overview_screen' },
   // 车间自查问题排行榜（对齐 workshop_ranking_screen v3.7.54+）
@@ -97,6 +99,9 @@ const viewMap = {
 // scope: all(全员) | roles(按角色) | users(按白名单，username 或 name 命中即算)。
 // 特殊键 '<base>_any'：base_safe / base_env 任一开启即算开启（业务线聚合入口）。
 function flagEnabled(key) {
+  // v1.0.50：支持 'a||b' 多键 OR（双随机检查单承载在风险排查页，checklist 或
+  // double_random 任一线开启都需要该入口，否则批次单无执行界面）
+  if (key && key.includes('||')) return key.split('||').some((k) => flagEnabled(k.trim()));
   if (key && key.endsWith('_any')) {
     const base = key.slice(0, -4);
     return flagEnabled(base + '_safe') || flagEnabled(base + '_env');

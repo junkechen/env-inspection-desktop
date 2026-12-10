@@ -28,6 +28,9 @@ function levelClass(lv) {
   return 'tag-closed';
 }
 function bizLabel(bt) { return String(bt || '').toUpperCase() === 'SAFE' ? '安全线' : '环保线'; }
+// 检查人字段兜底链（v1.0.50）：云端 checklist_tasks 用 inspectorName（批次抽签落单人），
+// 兼容 checkerName/inspector 历史字段；最后回退 completedBy（代提交人）。
+function checkerOf(row) { return row.checkerName || row.inspector || row.inspectorName || row.completedBy || '—'; }
 function fmtDate(v) { return v ? String(v).slice(0, 19).replace('T', ' ') : '—'; }
 
 export default {
@@ -41,6 +44,12 @@ export default {
         <el-radio-button label="completed">已完成</el-radio-button>
         <el-radio-button label="all">全部</el-radio-button>
       </el-radio-group>
+      <!-- v1.0.50：类型筛选——双随机抽签生成的检查单在此查看与执行 -->
+      <el-select v-model="typeFilter" style="width:130px" @change="load">
+        <el-option label="全部类型" value="" />
+        <el-option label="双随机" value="random" />
+        <el-option label="日常排查" value="daily" />
+      </el-select>
       <el-button :icon="Refresh" @click="load">刷新</el-button>
       <span class="spacer"></span>
       <span class="page-sub" v-if="tasks.length">共 {{ tasks.length }} 单</span>
@@ -68,7 +77,7 @@ export default {
           <template #default="{row}"><span :class="levelClass(row.level)">{{ levelTag(row.level) }}</span></template>
         </el-table-column>
         <el-table-column label="检查人" width="100" show-overflow-tooltip>
-          <template #default="{row}">{{ row.checkerName || row.inspector || '—' }}</template>
+          <template #default="{row}">{{ checkerOf(row) }}</template>
         </el-table-column>
         <el-table-column label="批次" width="140" show-overflow-tooltip>
           <template #default="{row}">
@@ -105,7 +114,7 @@ export default {
           </el-descriptions-item>
           <el-descriptions-item label="业务线">{{ bizLabel(current.businessType) }}</el-descriptions-item>
           <el-descriptions-item label="等级">{{ levelTag(current.level) }}</el-descriptions-item>
-          <el-descriptions-item label="检查人">{{ current.checkerName || current.inspector || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="检查人">{{ checkerOf(current) }}</el-descriptions-item>
           <el-descriptions-item label="批次" :span="2">
             <span v-if="current.lotteryId">批次 {{ current.lotteryId }}</span><span v-else>—</span>
           </el-descriptions-item>
@@ -149,6 +158,7 @@ export default {
     const { ref, reactive, computed, onMounted } = Vue;
     const { Refresh } = ElementPlusIconsVue;
     const statusTab = ref('pending');
+    const typeFilter = ref(''); // v1.0.50：''=全部 / random=双随机 / daily=日常排查
     const tasks = ref([]);
     const loading = ref(false);
     const error = ref('');
@@ -170,7 +180,11 @@ export default {
       try {
         // 电脑端为平台管理端口径：不传 userId 返回全量（与云端"未传=全量"兼容），
         // 仅"双随机单"按检查人过滤，保证执行人只看得到自己的随机单
-        const list = await api.getMyCheckTasks(statusTab.value, '');
+        let list = await api.getMyCheckTasks(statusTab.value, '');
+        // v1.0.50：类型筛选（前端过滤，双随机单 freqType='random'）
+        if (typeFilter.value) {
+          list = (list || []).filter((t) => (t.freqType || '') === typeFilter.value);
+        }
         tasks.value = (list || []).map((t) => Object.assign({}, t));
       } catch (e) {
         error.value = (e && e.message) || '加载失败';
@@ -227,9 +241,9 @@ export default {
 
     onMounted(load);
     return {
-      statusTab, tasks, loading, error, execOpen, current, items, submitting, canSubmit,
+      statusTab, typeFilter, tasks, loading, error, execOpen, current, items, submitting, canSubmit,
       FREQ_LABELS, RESULT_OPTS, Refresh,
-      levelTag, levelClass, bizLabel, fmtDate, load, openTask, onResultChange, submit
+      levelTag, levelClass, bizLabel, fmtDate, checkerOf, load, openTask, onResultChange, submit
     };
   }
 };
