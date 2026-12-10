@@ -19,7 +19,8 @@ const RESULT_OPTS = [
   { value: 'skip', label: '免检', type: 'info' }
 ];
 // 功能开关注册表 key → 业务线映射（与 APK feature_flags_screen 对齐）
-// 注：电脑端为平台管理端口径，开关仅用于过滤展示，不阻断执行入口
+// v1.0.52：数据层按四开关逐单过滤（flagAllows，对齐 APK _flagAllows）；
+// 菜单入口仍由 checklist_any||double_random_any 聚合控制（任一开启即显示）
 function levelTag(lv) { return LEVEL_LABELS[lv] || '—'; }
 function levelClass(lv) {
   if (lv === 'red') return 'tag-overdue';
@@ -42,6 +43,31 @@ function taskTitle(row) {
   return name || row.taskKey || '—';
 }
 function fmtDate(v) { return v ? String(v).slice(0, 19).replace('T', ' ') : '—'; }
+
+// ===== v1.0.52 数据层业务线开关过滤（对齐 APK checklist_screen _flagAllows v3.7.69） =====
+// 求值口径与 app.js flagEnabled 一致：未配置=开启（fail-open）；enabled=false 全局关
+//（含 admin 无豁免）；roles/users 按当前用户命中。例行单看 checklist_safe/env，
+// 双随机单看 double_random_safe/env（节能/碳排归环保线，与 APK 同）。
+function flagOn(key) {
+  const def = (store.featureFlags || {})[key];
+  if (!def) return true;
+  if (def.enabled === false) return false;
+  const scope = def.scope || 'all';
+  if (scope === 'all') return true;
+  const u = store.user || {};
+  if (scope === 'roles') return (def.roles || []).indexOf(u.role) >= 0;
+  if (scope === 'users') {
+    const list = def.users || [];
+    return list.indexOf(u.username || '') >= 0 || list.indexOf(u.name || '') >= 0;
+  }
+  return true;
+}
+function flagAllows(t) {
+  const bt = String(t.businessType || '').toUpperCase();
+  const isRandom = t.freqType === 'random';
+  if (isRandom) return bt === 'SAFE' ? flagOn('double_random_safe') : flagOn('double_random_env');
+  return bt === 'SAFE' ? flagOn('checklist_safe') : flagOn('checklist_env');
+}
 
 export default {
   template: `
@@ -99,7 +125,7 @@ export default {
           <template #default="{row}">
             <div>{{ row.periodKey || '—' }}</div>
             <div style="font-size:12px;color:var(--c-text-2)">
-              截止 {{ row.dueDate || '—' }}<span v-if="row._overdue" class="tag-overdue" style="margin-left:6px">已逾期</span>
+              截止 {{ (row.dueDate || '—').slice(0, 10) }}<span v-if="row._overdue" class="tag-overdue" style="margin-left:6px">已逾期</span>
             </div>
           </template>
         </el-table-column>
@@ -193,6 +219,14 @@ export default {
       loading.value = true;
       error.value = '';
       try {
+        // v1.0.52：flags 未就绪时先同步一次（首次进页可能早于 app.js 60s DSM），
+        // 失败不阻断（store.featureFlags 保持空 → flagOn fail-open 全显，不误藏单据）
+        if (!Object.keys(store.featureFlags || {}).length) {
+          try {
+            const fr = await api.getFeatureFlags();
+            store.featureFlags = fr.flags || {};
+          } catch (e) { /* fail-open */ }
+        }
         // 电脑端为平台管理端口径：不传 userId 返回全量（与云端"未传=全量"兼容），
         // 仅"双随机单"按检查人过滤，保证执行人只看得到自己的随机单
         let list = await api.getMyCheckTasks(statusTab.value, '');
@@ -200,6 +234,9 @@ export default {
         if (typeFilter.value) {
           list = (list || []).filter((t) => (t.freqType || '') === typeFilter.value);
         }
+        // v1.0.52：数据层按业务线开关过滤（对齐 APK——checklist_env 关闭后
+        // 环保例行单不再显示，仅剩开启的双随机单；菜单入口由 _any 聚合控制不变）
+        list = (list || []).filter(flagAllows);
         tasks.value = (list || []).map((t) => Object.assign({}, t));
       } catch (e) {
         error.value = (e && e.message) || '加载失败';

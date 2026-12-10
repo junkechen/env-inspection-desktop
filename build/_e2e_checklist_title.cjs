@@ -161,6 +161,50 @@ class CDP {
   check('双随机单标题=「车间 · 双随机」（全部 tab）',
     probeAll.randomTitles.length > 0 && !probeAll.hashLeak.length, probeAll);
 
+  // ===== v1.0.52：数据层 flags 过滤一致性（node 侧拉云端 flags 复刻推导期望，比对页面渲染集合） =====
+  const GW = 'https://anuanbu1-1-6gjqaydwd067dbb1-1421679372.ap-shanghai.app.tcloudbase.com/api';
+  const ENVC = 'anuanbu1-1-6gjqaydwd067dbb1';
+  async function rpc(action, extra = {}) {
+    const res = await fetch(GW, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TCB-Env': ENVC },
+      body: JSON.stringify(Object.assign({ action }, extra)) });
+    return res.json();
+  }
+  const loginR = await rpc('login', { query: { username: '邴景国', name: '邴景国', password: '123456' } });
+  const eUser = loginR.user || {};
+  const cfgAll = (await rpc('query', { collection: 'appConfig' })).data || [];
+  const flagsDoc = cfgAll.find((d) => d && d.key === 'feature_flags') || {};
+  const flags = flagsDoc.flags || {};
+  function nodeFlagOn(key) {
+    const def = flags[key];
+    if (!def) return true;
+    if (def.enabled === false) return false;
+    const scope = def.scope || 'all';
+    if (scope === 'all') return true;
+    if (scope === 'roles') return (def.roles || []).indexOf(eUser.role) >= 0;
+    if (scope === 'users') { const list = def.users || []; return list.indexOf(eUser.username || '') >= 0 || list.indexOf(eUser.name || '') >= 0; }
+    return true;
+  }
+  function nodeFlagAllows(t) {
+    const bt = String(t.businessType || '').toUpperCase();
+    if (t.freqType === 'random') return bt === 'SAFE' ? nodeFlagOn('double_random_safe') : nodeFlagOn('double_random_env');
+    return bt === 'SAFE' ? nodeFlagOn('checklist_safe') : nodeFlagOn('checklist_env');
+  }
+  const allTasks = ((await rpc('getMyCheckTasks', { data: { status: 'all' } })).list || []);
+  const expectedKeys = new Set(allTasks.filter(nodeFlagAllows).map((t) => t.taskKey));
+  const pageKeys = [...new Set(await cdp.eval(`(() => {
+    const rows = [...document.querySelectorAll('.el-table__body-wrapper .el-table__row')];
+    return rows.map(r => (r.innerText.match(/编号 (\\S+)/) || [])[1]).filter(Boolean);
+  })()`))];
+  const leaked = pageKeys.filter((k) => !expectedKeys.has(k));
+  const missing = [...expectedKeys].filter((k) => !pageKeys.includes(k));
+  const snap = {};
+  ['checklist_safe', 'checklist_env', 'double_random_safe', 'double_random_env'].forEach((k) => {
+    snap[k] = flags[k] ? (nodeFlagOn(k) ? 'on(' + (flags[k].scope || 'all') + ')' : 'off') : 'unset(on)';
+  });
+  console.log('flags 快照:', JSON.stringify(snap), '| 期望', expectedKeys.size, '单 / 页面', pageKeys.length, '单');
+  check('被关业务线单据不泄漏（对齐 APK 数据口径）', leaked.length === 0, { leaked: leaked.slice(0, 5) });
+  check('期望单据无缺失（全部 tab 集合相等）', missing.length === 0, { expected: expectedKeys.size, page: pageKeys.length, missing: missing.slice(0, 5) });
+
   try {
     const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
     const out = path.join(ROOT, '..', '_e2e_out');
