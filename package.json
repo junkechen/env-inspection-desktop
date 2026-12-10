@@ -1,6 +1,6 @@
 {
   "name": "env-inspection-desktop",
-  "version": "1.0.50",
+  "version": "1.0.51",
   "description": "GZ环保巡查管理系统 - 桌面客户端（Electron 套壳，直连云函数网关，与 APP 共享数据）",
   "main": "main.js",
   "author": "GZ",
@@ -30,14 +30,14 @@
     "electronDist": "node_modules/electron/dist",
     "directories": {
       "app": ".",
-      "output": "dist_release_v1050",
+      "output": "dist_release_v1051",
       "buildResources": "app"
     },
     "win": {
       "target": [
         "portable"
       ],
-      "artifactName": "GZInspection_v1.0.50.exe"
+      "artifactName": "GZInspection_v1.0.51.exe"
     }
   }
 }

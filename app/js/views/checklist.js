@@ -31,6 +31,16 @@ function bizLabel(bt) { return String(bt || '').toUpperCase() === 'SAFE' ? '安�
 // 检查人字段兜底链（v1.0.50）：云端 checklist_tasks 用 inspectorName（批次抽签落单人），
 // 兼容 checkerName/inspector 历史字段；最后回退 completedBy（代提交人）。
 function checkerOf(row) { return row.checkerName || row.inspector || row.inspectorName || row.completedBy || '—'; }
+// 单据友好名（v1.0.51，对齐 APK checklist_screen 标题规则：车间 · 频次标签）。
+// 云端 checklist_tasks 无 title/name 字段，此前恒回退显示原始 taskKey 哈希串。
+// random 单 deptName==targetDeptName==被查车间；例行单 deptName=任务车间、targetDeptName 为空。
+function taskTitle(row) {
+  if (!row) return '';
+  const dept = row.deptName || row.targetDeptName || '';
+  const freq = FREQ_LABELS[row.freqType] || row.freqType || '';
+  const name = [dept, freq].filter(Boolean).join(' · ');
+  return name || row.taskKey || '—';
+}
 function fmtDate(v) { return v ? String(v).slice(0, 19).replace('T', ' ') : '—'; }
 
 export default {
@@ -58,9 +68,9 @@ export default {
     <div class="card">
       <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" style="margin-bottom:12px" />
       <el-table :data="tasks" v-loading="loading" stripe style="width:100%" table-layout="fixed">
-        <el-table-column label="单号/名称" min-width="180" show-overflow-tooltip>
+        <el-table-column label="单号/名称" min-width="200" show-overflow-tooltip>
           <template #default="{row}">
-            <div style="font-weight:600">{{ row.title || row.name || row.taskKey }}</div>
+            <div style="font-weight:600">{{ taskTitle(row) }}</div>
             <div style="font-size:12px;color:var(--c-text-2)">编号 {{ row.taskKey || '—' }}</div>
           </template>
         </el-table-column>
@@ -85,15 +95,20 @@ export default {
             <span v-else>—</span>
           </template>
         </el-table-column>
-        <el-table-column label="周期" width="150">
-          <template #default="{row}">{{ fmtDate(row.periodStart || row.deadline) }}<template v-if="row.periodEnd"> ~ {{ fmtDate(row.periodEnd) }}</template></template>
+        <el-table-column label="周期/截止" width="150">
+          <template #default="{row}">
+            <div>{{ row.periodKey || '—' }}</div>
+            <div style="font-size:12px;color:var(--c-text-2)">
+              截止 {{ row.dueDate || '—' }}<span v-if="row._overdue" class="tag-overdue" style="margin-left:6px">已逾期</span>
+            </div>
+          </template>
         </el-table-column>
         <el-table-column label="状态" width="90">
           <template #default="{row}">
-            <span v-if="row.status === 'completed' || row.status === 'exempted'" class="tag-closed">
-              {{ row.status === 'exempted' ? '已免检' : '已完成' }}
+            <span v-if="row.status === 'completed' || row.status === 'exempted' || row.status === 'compensated'" class="tag-closed">
+              {{ row.status === 'exempted' ? '已免检' : (row.status === 'compensated' ? '已补检' : '已完成') }}
             </span>
-            <span v-else class="tag-reviewing">待检查</span>
+            <span v-else class="tag-pending">待检查</span>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="120" fixed="right">
@@ -106,7 +121,7 @@ export default {
     </div>
 
     <!-- 执行检查弹窗 -->
-    <el-dialog v-model="execOpen" :title="'执行检查 · ' + (current && (current.title || current.taskKey))" width="860px" top="6vh">
+    <el-dialog v-model="execOpen" :title="'执行检查 · ' + (current ? taskTitle(current) : '')" width="860px" top="6vh">
       <div v-if="current">
         <el-descriptions :column="3" border size="small" style="margin-bottom:12px">
           <el-descriptions-item label="类型">
@@ -243,7 +258,7 @@ export default {
     return {
       statusTab, typeFilter, tasks, loading, error, execOpen, current, items, submitting, canSubmit,
       FREQ_LABELS, RESULT_OPTS, Refresh,
-      levelTag, levelClass, bizLabel, fmtDate, checkerOf, load, openTask, onResultChange, submit
+      levelTag, levelClass, bizLabel, fmtDate, checkerOf, taskTitle, load, openTask, onResultChange, submit
     };
   }
 };
