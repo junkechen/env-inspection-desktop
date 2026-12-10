@@ -54,15 +54,33 @@ await check('TTL 内命中：第二次调用不再请求网络', async () => {
   assert.deepStrictEqual(a, b);
 });
 
-await check('TTL 过期后（会话内）阻塞刷新，保证拿到新值', async () => {
+await check('TTL 过期后（会话内）SWR：先返回旧值，后台刷新出新值并通知', async () => {
   clearAll();
   let calls = 0;
   const fetcher = async () => { calls += 1; return 'v' + calls; };
   assert.strictEqual(await cached('k2', fetcher, { ttl: 1000 }), 'v1');
   clock += 2000; // 推进到过期之后
-  // 内存中的过期数据走阻塞刷新：点「刷新」按钮时必须拿到新值，
-  // 否则会看起来像刷新没生效（SWR 只用于磁盘残留数据的冷启动场景）
-  assert.strictEqual(await cached('k2', fetcher, { ttl: 1000 }), 'v2');
+  // v1.0.49 起会话内过期数据同样走 SWR：先返回旧值（切页不阻塞），
+  // 后台刷新出新值并经 onUpdate 通知订阅视图（如消息/公告页自动重载）。
+  let notified = null;
+  const off = onUpdate((k) => { if (k === 'k2') notified = k; });
+  assert.strictEqual(await cached('k2', fetcher, { ttl: 1000 }), 'v1', '过期后应立即返回旧值');
+  await new Promise((r) => setTimeout(r, 10)); // 等后台刷新完成
+  assert.strictEqual(calls, 2, '后台刷新应已发生');
+  assert.notStrictEqual(notified, null, '后台刷新完成应触发 onUpdate 通知');
+  // 再次读取拿到后台刷新后的新值
+  assert.strictEqual(await cached('k2', fetcher, { ttl: 1000, force: false }), 'v2');
+  assert.strictEqual(calls, 2, '新值已在 TTL 内，不应再请求');
+  off();
+});
+
+await check('invalidate 后无旧值：下一次 cached() 阻塞拉新（强刷语义保持）', async () => {
+  clearAll();
+  let calls = 0;
+  const fetcher = async () => { calls += 1; return 'n' + calls; };
+  assert.strictEqual(await cached('k2b', fetcher, { ttl: 1000 }), 'n1');
+  invalidate('k2b');
+  assert.strictEqual(await cached('k2b', fetcher, { ttl: 1000 }), 'n2', '失效后必须阻塞拿到新值');
   assert.strictEqual(calls, 2);
 });
 

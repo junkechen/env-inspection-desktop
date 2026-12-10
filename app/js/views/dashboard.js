@@ -45,6 +45,12 @@ function severityClass(sev) {
 }
 function fmtDate(v) { return v ? String(v).slice(0, 19).replace('T', ' ') : '—'; }
 
+// v1.0.49：消息/公告已读状态的强制云端同步，每个应用会话只在首次进入首页时做一次。
+// 此前每次回到首页都失效 message/announcement 缓存并阻塞重拉（messagesList 1.19MB），
+// 是「页面切换每次都重新刷新数据、太慢」的直接原因之一。
+// 后续回到首页依赖本地缓存 + SWR 后台刷新（后台刷新完成会经 onUpdate 自动重算）。
+let dashboardForceSynced = false;
+
 export default {
   template: `
   <div>
@@ -770,9 +776,9 @@ export default {
     async function load(forceSync = false) {
       try {
         nowText.value = new Date().toLocaleString('zh-CN', { hour12: false });
-        // 仅在进入首页（onMounted）时强制与云端同步消息/公告已读状态，
-        // 保证手机端已读后回到电脑端立即跟随；后台 SWR 刷新不再强制重拉，
-        // 避免任何数据变动都触发阻塞式联网，造成界面卡顿。
+        // 仅在「本会话首次进入首页」时强制与云端同步消息/公告已读状态，
+        // 保证手机端已读后回到电脑端立即跟随；之后再回首页不再阻塞重拉，
+        // 依赖缓存 + SWR 后台刷新（完成后 onUpdate 自动重算，见下方订阅）。
         if (forceSync) {
           api.refreshCache('message');
           api.refreshCache('announcement');
@@ -1034,7 +1040,9 @@ export default {
     // 用 ResizeObserver 监听图表容器尺寸，变化时让 ECharts 重排，避免图偏上或溢出
     let catRO = null;
     onMounted(() => {
-      load(true); silentStartupCheck();
+      load(!dashboardForceSynced); // v1.0.49：本会话仅首次强制同步，之后走缓存+SWR
+      dashboardForceSynced = true;
+      silentStartupCheck();
       if (window.ResizeObserver && categoryEl.value) {
         catRO = new ResizeObserver(() => { category && category.resize(); });
         catRO.observe(categoryEl.value);

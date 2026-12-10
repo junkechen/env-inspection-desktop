@@ -113,13 +113,16 @@ function paginate(list, page, size) {
 // ---------- 本地缓存 ----------
 // 各集合缓存时长，按"数据多久可能变一次"设定：
 //   用户/部门极少变动 → 较长 TTL；隐患/消息变动较频繁 → 较短 TTL。
+//   v1.0.49：cache.js 已 SWR 化（过期先渲旧值 + 后台刷新），TTL 只影响
+//   后台刷新频率，不再是切页阻塞时长——大集合从 60s 放宽到 120s，
+//   减少切页时的后台重拉流量（messagesList 1.19MB/次）。
 const COLLECTION_TTL = {
-  hazards: 60 * 1000,
+  hazards: 2 * 60 * 1000,
   users: 5 * 60 * 1000,
   departments: 10 * 60 * 1000,
-  message: 60 * 1000,
-  announcement: 60 * 1000,
-  suggestions: 60 * 1000,
+  message: 2 * 60 * 1000,
+  announcement: 2 * 60 * 1000,
+  suggestions: 2 * 60 * 1000,
   moduleAssessments: 60 * 1000,
   work_permits: 60 * 1000,
   training_resources: 5 * 60 * 1000,
@@ -927,7 +930,11 @@ export const api = {
    * scope ∈ all(全员) | roles(按角色) | users(按白名单)
    */
   getFeatureFlags: async () => {
-    const all = [];
+    // ⚠️ v1.0.49 修复：此前 `const all = []` 后又 `all = await ...` 重新赋值，
+    // 每次调用必抛 TypeError（Assignment to constant variable）并被 catch 吞掉，
+    // 恒返回空 flags → fail-open 全部放行 → 功能开关在桌面端从未生效过
+    //（保存提示成功但 60s 后同步回空配置，菜单全显，与 APK 不同步）。
+    let all = [];
     try { all = await queryCollection('appConfig'); } catch (e) { return { flags: {}, version: 0, updatedBy: '' }; }
     const doc = (all || []).find((d) => d && d.key === 'feature_flags');
     if (!doc) return { flags: {}, version: 0, updatedBy: '' };

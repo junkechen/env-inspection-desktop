@@ -115,6 +115,16 @@ class CDP {
     uncaught.length = 0;
     await cdp.eval(`(() => { location.hash = '${hash}'; return true; })()`);
     await sleep(2500);
+    // v1.0.49：该视图可能已被云端功能开关关闭（路由守卫拦截跳回首页）——
+    // 这是开关生效的正确行为，记 SKIP 不记失败。
+    const blocked = await cdp.eval(`(() => ({
+      hash: location.hash,
+      warned: [...document.querySelectorAll('.el-message')].some(x => /已被管理员关闭/.test(x.innerText || ''))
+    }))()`);
+    if (blocked.hash !== hash || blocked.warned) {
+      console.log(`SKIP  ${hash} 被功能开关关闭（路由守卫拦截，hash=${blocked.hash}）`);
+      continue;
+    }
     const probe = await cdp.eval(`(() => {
       const app = document.getElementById('app');
       const txt = (app && app.innerText || '').replace(/\\s+/g, ' ');

@@ -9,6 +9,7 @@ import {
   matchTargetDept, sanitizeHtml, stripTags, draftKey, parseDraft
 } from '../announcement.js';
 import { currentDept } from '../dept.js';
+import { onUpdate } from '../cache.js';
 
 function fmtDate(v) {
   if (!v) return '—';
@@ -333,8 +334,9 @@ export default {
     async function load() {
       loading.value = true;
       try {
-        // 每次打开强制与云端同步：手机端已读后，电脑端切到本页立即跟随，不再命中本地缓存
-        api.refreshCache('announcement');
+        // v1.0.49：进页面不再强制失效缓存（此前每次进页阻塞重拉公告集合）。
+        // 命中缓存即时渲染；过期数据 SWR 后台刷新，完成后由下方 onUpdate 订阅自动重载，
+        // 手机端已读/新发布状态自动跟随。
         const r = await api.announcements({
           keyword: keyword.value, category: category.value, status: status.value, includeExpired: true
         });
@@ -613,6 +615,16 @@ export default {
       window.removeEventListener('resize', onResize);
       clearTimeout(draftTimer);
     });
+
+    // 订阅缓存后台刷新（SWR 第二步）：公告数据后台取回新值后自动重载。
+    // 公告缓存键形如 col:DEPT:announcement:{...}（ANN_COL='announcement'）。
+    let annReloadTimer = null;
+    const offAnnUpdate = onUpdate((key) => {
+      if (!key || key.indexOf('announcement') < 0) return;
+      clearTimeout(annReloadTimer);
+      annReloadTimer = setTimeout(() => { load(); }, 400);
+    });
+    onBeforeUnmount(() => { offAnnUpdate(); clearTimeout(annReloadTimer); });
 
     onMounted(load);
 

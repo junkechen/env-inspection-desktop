@@ -3,6 +3,7 @@ import { store } from '../store.js';
 import { navigate } from '../router.js';
 import { isAdmin, filterMessagesByUser } from '../permission.js';
 import { resolveHtmlImages } from '../image_utils.js';
+import { onUpdate } from '../cache.js';
 
 // 云端 message 集合实测字段：
 //   content / fromUserId / fromUserName / toUserId / toUserName / isRead / type / createdAt
@@ -107,7 +108,7 @@ export default {
     </el-dialog>
   </div>`,
   setup() {
-    const { ref, onMounted, computed } = Vue;
+    const { ref, onMounted, onBeforeUnmount, computed } = Vue;
     const { ElMessage } = ElementPlus;
     const { Refresh, Check } = ElementPlusIconsVue;
     const list = ref([]);
@@ -139,8 +140,10 @@ export default {
     async function load() {
       loading.value = true;
       try {
-        // 每次打开强制与云端同步：手机端已读后，电脑端切到本页立即跟随，不再命中 60s 本地缓存
-        api.refreshCache('message');
+        // v1.0.49：进页面不再强制失效缓存（此前每次进页阻塞重拉 messagesList 1.19MB，
+        // 是「页面切换太慢」的主要元凶）。改为：命中缓存即时渲染；
+        // 过期数据走 SWR 后台刷新，刷新完成后由下方 onUpdate 订阅自动重载——
+        // 手机端已读后切到本页，1~2 秒内自动跟随，体验不降反升。
         // 不携带 read 参数：一次取回全部，前端做筛选/分页，减少重复拉取
         let r = await api.messages({ page: 1, size: 0 });
         // 兜底：列表为空但云端有未读数，说明大概率命中了过期/空的本地缓存，
@@ -221,6 +224,16 @@ export default {
       detailVisible.value = false;
       navigate('/hazards');
     }
+
+    // 订阅缓存后台刷新（SWR 第二步）：消息列表数据在后台取回新值后自动重载，
+    // 无需用户手动刷新。只关心 messageList 键，其余集合刷新不触发；防抖合并。
+    let msgReloadTimer = null;
+    const offUpdate = onUpdate((key) => {
+      if (!key || key.indexOf('messageList') < 0) return;
+      clearTimeout(msgReloadTimer);
+      msgReloadTimer = setTimeout(() => { load(); }, 400);
+    });
+    onBeforeUnmount(() => { offUpdate(); clearTimeout(msgReloadTimer); });
 
     onMounted(load);
     return {
