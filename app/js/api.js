@@ -908,12 +908,14 @@ export const api = {
   },
 
   /**
-   * 风险排查·按单检查（APK checklist_screen.dart v3.7.67+，小程序同契约）。
+   * 风险排查·按单检查（APK checklist_screen.dart v3.7.84，小程序同契约）。
    * getMyCheckTasks(data:{status, userId}) → {code,list}
    *   status: pending(待检查) | completed(已完成) | all(全部)
-   *   userId 必传：双随机单仅检查人本人可见/可提交（v3.7.70）；自检单按车间共享
-   * submitCheckTask(data:{taskKey, items, status, completedBy, userId, exemptReason})
-   *   item.result ∈ ok(正常)/issue(异常)/skip(免检)；异常 remark 必填
+   *   传 userId：双随机单仅检查人本人可见/可提交（v3.7.70）；不传=平台管理端全量口径
+   * submitCheckTask(data:{taskKey, items, status, completedBy, userId, exemptReason, signature})
+   *   item.result ∈ ok(正常)/issue(异常)/skip(免检)；异常 remark 必填；
+   *   items[].photos 为已上传 cloud:// URL（异常项由云端自动转隐患）；
+   *   random+completed 必须带 signature={url,name,role}，否则云端 code:-4 拒绝
    */
   getMyCheckTasks: async (status, userId) => {
     const r = await rpc('getMyCheckTasks', { data: { status, userId } });
@@ -921,6 +923,18 @@ export const api = {
   },
   submitCheckTask: async (payload) => {
     const r = await rpc('submitCheckTask', { data: payload });
+    return r;
+  },
+
+  /**
+   * 临时双随机抽查（APK v3.7.85 temp_lottery_screen.dart，云端 action 已部署）。
+   * refreshTempLottery data:{biz:'ENV'|'SAFE', operator:'admin用户名', month?}
+   *   → {code, batchId, seq, month, biz, status, tasks, skipped, message}
+   * 权限：admin 或 supervisor+JN；临时轮次不计入月度上限，批次号带 -T{seq}。
+   */
+  refreshTempLottery: async (biz, operator) => {
+    const r = await rpc('refreshTempLottery', { data: { biz, operator } });
+    invalidate(cachePrefix('lottery_batches'));
     return r;
   },
 

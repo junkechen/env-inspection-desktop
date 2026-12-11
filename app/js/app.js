@@ -26,6 +26,7 @@ import CompanyInspection from './views/company_inspection.js';
 import Emergency from './views/emergency.js';
 import FeatureFlags from './views/feature_flags.js';
 import DoubleRandom from './views/double_random.js';
+import TempLottery from './views/temp_lottery.js';
 
 const { createApp, computed, watch, onMounted, ref } = Vue;
 
@@ -65,6 +66,8 @@ const menus = [
   { path: '/emergency', title: '重污染应急', icon: 'Sunny' },
   // 双随机抽签名单池（仅管理员，对齐 double_random_pool_screen；两条业务线全关 → 菜单隐藏）
   { path: '/double-random', title: '双随机名单池', icon: 'Grid', adminOnly: true, flag: 'double_random_any' },
+  // 临时双随机抽查刷新（对齐 APK v3.7.85 我的·临时抽查，仅管理员）
+  { path: '/temp-lottery', title: '临时抽查', icon: 'RefreshRight', adminOnly: true, flag: 'double_random_any' },
   // 功能开关（仅管理员，对齐 feature_flags_screen）
   { path: '/feature-flags', title: '功能开关', icon: 'Switch', adminOnly: true }
 ];
@@ -90,6 +93,7 @@ const viewMap = {
   '/company-inspection': CompanyInspection,
   '/emergency': Emergency,
   '/double-random': DoubleRandom,
+  '/temp-lottery': TempLottery,
   '/feature-flags': FeatureFlags
 };
 
