@@ -40,10 +40,10 @@ export default {
           <el-table-column label="内容" min-width="200" show-overflow-tooltip>
             <template #default="{row}">{{ contentOf(row) }}</template>
           </el-table-column>
-          <el-table-column label="接收人" width="100">
+          <el-table-column label="接收人" width="100" show-overflow-tooltip>
             <template #default="{row}">{{ toOf(row) }}</template>
           </el-table-column>
-          <el-table-column label="发送人" width="100">
+          <el-table-column label="发送人" width="100" show-overflow-tooltip>
             <template #default="{row}">{{ fromOf(row) }}</template>
           </el-table-column>
           <el-table-column label="时间" width="150">

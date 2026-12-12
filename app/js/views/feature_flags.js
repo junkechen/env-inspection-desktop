@@ -44,7 +44,7 @@ export default {
 
     <div class="card" v-loading="loading">
       <el-table :data="rows" stripe table-layout="fixed">
-        <el-table-column label="功能" width="170">
+        <el-table-column label="功能" width="170" show-overflow-tooltip>
           <template #default="{row}">
             <div style="font-weight:600">{{ row.name }}</div>
             <div style="font-size:12px;color:var(--c-text-2)">{{ row.key }}</div>
@@ -58,7 +58,7 @@ export default {
             <el-switch v-model="row.enabled" :disabled="!isAdminUser" active-color="#10b981" />
           </template>
         </el-table-column>
-        <el-table-column label="生效范围" width="170">
+        <el-table-column label="生效范围" width="170" show-overflow-tooltip>
           <template #default="{row}">
             <el-select v-model="row.scope" :disabled="!isAdminUser || !row.enabled" size="small" style="width:100%">
               <el-option value="all" label="全员" />
@@ -67,7 +67,7 @@ export default {
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column label="角色 / 白名单" min-width="240">
+        <el-table-column label="角色 / 白名单" min-width="240" show-overflow-tooltip>
           <template #default="{row}">
             <el-select v-if="row.scope === 'roles'" v-model="row.roles" multiple collapse-tags
               :disabled="!isAdminUser" size="small" placeholder="选择角色" style="width:100%">

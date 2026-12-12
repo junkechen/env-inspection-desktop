@@ -35,12 +35,12 @@ export default {
         <el-table-column prop="name" label="姓名" width="110" />
         <el-table-column prop="username" label="用户名" width="140" />
         <el-table-column prop="phone" label="手机号" width="140" />
-        <el-table-column label="角色" width="120">
+        <el-table-column label="角色" width="120" show-overflow-tooltip>
           <template #default="{row}">{{ roleLabel(row.role) }}</template>
         </el-table-column>
         <el-table-column prop="department" label="部门" width="120" />
         <!-- 业务类型：用户负责的业务领域（安全/节能/环保），可单选或多选 -->
-        <el-table-column label="业务类型" width="170">
+        <el-table-column label="业务类型" width="170" show-overflow-tooltip>
           <template #default="{row}">{{ businessLabels(row) }}</template>
         </el-table-column>
         <el-table-column label="状态" width="90">
@@ -52,7 +52,7 @@ export default {
           </template>
         </el-table-column>
         <!-- 用下拉菜单收纳所有操作，避免固定右列宽度不足把「删除」裁掉（此前 300px 仍不够宽） -->
-        <el-table-column label="操作" width="90" fixed="right">
+        <el-table-column label="操作" width="140" fixed="right">
           <template #default="{row}">
             <el-dropdown @command="(c) => onCmd(c, row)">
               <el-button text type="primary" size="small">

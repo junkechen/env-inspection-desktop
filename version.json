@@ -1,7 +1,7 @@
 {
-  "version": "1.0.54",
-  "exeName": "GZInspection_v1.0.54.exe",
-  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.54.exe",
-  "notes": "v1.0.54 修复页面显示重叠：\n①【单号/名称列重叠】友好名「车间 · 类型」与右侧「双随机」绿色标签挤在一起，主行和副行「编号…」间距不足。本版第一列加省略号截断 + 副行上边距，类型标签改为纯文字，操作列加宽，彻底消除重叠。\n② 其他功能与 v1.0.53 一致（双随机现场签字、异常项照片直传、完成单只读回显、临时抽查、业务线开关过滤）。",
+  "version": "1.0.55",
+  "exeName": "GZInspection_v1.0.55.exe",
+  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.55.exe",
+  "notes": "v1.0.55 全页面表格列重叠修复：\n① 审计所有桌面端表格页面，给 13 处长文本列补齐 show-overflow-tooltip：用户管理（角色、业务类型）、功能开关（功能、生效范围、角色/白名单）、消息催办（接收人、发送人）、模块考核（受审核部门）、配置管理（名称×2、归属科室、已赋权用户、所属业务）、总览驾驶舱（类别）。\n② 用户管理“操作”列加宽 90→140，避免下拉菜单被裁剪。\n③ 风险排查页 v1.0.54 修复保持不变（单号/名称省略号截断、副行间距、类型标签纯文字、操作列 135px）。\n④ 其他页面（公司检查、部门、仪表盘、作业票、隐患、建议、应急、排名、培训、双随机名单池、临时抽查）长文本列已有 tooltip，无需改动。\n⑤ 单元测试 13 套 216 用例全部通过。",
   "publishedAt": "2026-12-12"
 }

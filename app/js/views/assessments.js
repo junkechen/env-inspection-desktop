@@ -107,7 +107,7 @@ export default {
       <div class="table-wrap">
       <el-table :data="list" v-loading="loading" size="default" stripe>
         <el-table-column label="编号" width="170"><template #default="{row}">{{ row.reportNo || row._id }}</template></el-table-column>
-        <el-table-column prop="auditedDept" label="受审核部门" width="120" />
+        <el-table-column prop="auditedDept" label="受审核部门" width="120" show-overflow-tooltip />
         <el-table-column prop="auditedPerson" label="受审核人" width="95" />
         <el-table-column prop="auditor" label="审核员" width="95" />
         <el-table-column prop="category" label="归纳分类" width="105" />

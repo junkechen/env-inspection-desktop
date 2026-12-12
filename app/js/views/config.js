@@ -58,13 +58,13 @@ export default {
           <el-table :data="bizTable" v-loading="loading" stripe size="small">
             <el-table-column prop="sort" label="排序" width="70" />
             <el-table-column prop="icon" label="图标" width="60" />
-            <el-table-column prop="name" label="名称" width="160" />
+            <el-table-column prop="name" label="名称" width="160" show-overflow-tooltip />
             <el-table-column prop="short" label="简称" width="90" />
             <el-table-column prop="code" label="代码" width="110" />
-            <el-table-column label="归属科室" width="170">
+            <el-table-column label="归属科室" width="170" show-overflow-tooltip>
               <template #default="{row}">{{ deptLabel(row.dept) }}</template>
             </el-table-column>
-            <el-table-column label="已赋权用户" width="110">
+            <el-table-column label="已赋权用户" width="110" show-overflow-tooltip>
               <template #default="{row}">{{ assignedCount(row.code) }} 人</template>
             </el-table-column>
             <el-table-column label="状态" width="90">
@@ -101,7 +101,7 @@ export default {
           <el-table :data="catTable" v-loading="loading" stripe size="small">
             <el-table-column prop="sort" label="排序" width="70" />
             <el-table-column prop="name" label="类别名称" width="200" />
-            <el-table-column label="所属业务" width="150">
+            <el-table-column label="所属业务" width="150" show-overflow-tooltip>
               <template #default="{row}">{{ businessLabelOf(row.business) }}</template>
             </el-table-column>
             <el-table-column label="引用隐患数" width="120">
@@ -142,7 +142,7 @@ export default {
             <el-table-column prop="sort" label="排序" width="70" />
             <el-table-column prop="icon" label="图标" width="60" />
             <el-table-column prop="code" label="代码" width="110" />
-            <el-table-column prop="name" label="名称" width="160" />
+            <el-table-column prop="name" label="名称" width="160" show-overflow-tooltip />
             <el-table-column prop="short" label="简称" width="110" />
             <el-table-column label="归属业务数" width="120">
               <template #default="{row}">{{ deptRefCount(row.code) }} 个</template>

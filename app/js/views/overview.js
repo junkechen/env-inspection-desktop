@@ -70,7 +70,7 @@ export default {
       <h3 style="margin:0 0 12px">业务分类分布</h3>
       <el-table :data="catRows" stripe table-layout="fixed" @row-click="r => openCat(r.name)"
         :row-style="{cursor:'pointer'}">
-        <el-table-column label="类别" min-width="160">
+        <el-table-column label="类别" min-width="160" show-overflow-tooltip>
           <template #default="{row}">{{ row.name }}</template>
         </el-table-column>
         <el-table-column label="数量" width="110" align="center">
