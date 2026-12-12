@@ -1,7 +1,7 @@
 {
-  "version": "1.0.53",
-  "exeName": "GZInspection_v1.0.53.exe",
-  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.53.exe",
-  "notes": "v1.0.53 对齐手机端 xuncha v3.7.80~85（数据同云端、无需迁移）：\n①【重要修复】双随机检查单提交此前会被云端拒绝（code:-4：缺现场签字）——本版补齐「现场手写签字」：canvas 手写→压缩上传→signature={url,name,role,at} 随单提交，与手机端完全同契约。未签字时提交按钮禁用。\n②【异常项照片直传】检查项选「异常」后可直接拍照/选图（≤3 张、自动压缩≤50KB），照片随检查项归档；云端自动转隐患，提交后提示转入条数，列表显示「已报隐患 N 项」。\n③【结果只读回显】已完成单改为「查看详情」：照片/签字图（cloud:// 自动刷新为可访问地址）、异常说明、隐患编号只读展示，与手机端一致。\n④【临时抽查】新增管理员菜单「临时抽查」，与手机端「我的·临时抽查」同接口：选环保/安全线→刷新一轮，生成批次号带 -T 序号，同月可反复追加、不计入月度 2 次上限；执行页临时单标记「临时N轮」。\n⑤ 双随机单、例行单的数据过滤与业务线开关口径不变（v1.0.52）。",
-  "publishedAt": "2026-12-11"
+  "version": "1.0.54",
+  "exeName": "GZInspection_v1.0.54.exe",
+  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.54.exe",
+  "notes": "v1.0.54 修复页面显示重叠：\n①【单号/名称列重叠】友好名「车间 · 类型」与右侧「双随机」绿色标签挤在一起，主行和副行「编号…」间距不足。本版第一列加省略号截断 + 副行上边距，类型标签改为纯文字，操作列加宽，彻底消除重叠。\n② 其他功能与 v1.0.53 一致（双随机现场签字、异常项照片直传、完成单只读回显、临时抽查、业务线开关过滤）。",
+  "publishedAt": "2026-12-12"
 }

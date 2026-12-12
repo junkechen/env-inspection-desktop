@@ -95,19 +95,19 @@ export default {
     <div class="card">
       <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" style="margin-bottom:12px" />
       <el-table :data="tasks" v-loading="loading" stripe style="width:100%" table-layout="fixed">
-        <el-table-column label="单号/名称" min-width="200" show-overflow-tooltip>
+        <el-table-column label="单号/名称" min-width="230" show-overflow-tooltip>
           <template #default="{row}">
-            <div style="font-weight:600">{{ taskTitle(row) }}</div>
-            <div style="font-size:12px;color:var(--c-text-2)">
+            <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px">{{ taskTitle(row) }}</div>
+            <div style="font-size:12px;color:var(--c-text-2);margin-top:4px">
               编号 {{ row.taskKey || '—' }}<span v-if="issueCount(row)"> · 已报隐患 {{ issueCount(row) }} 项</span>
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="类型" width="120">
+        <el-table-column label="类型" width="100">
           <template #default="{row}">
-            <span class="tag-closed" v-if="row.freqType === 'random'">双随机</span>
+            <span v-if="row.freqType === 'random'" style="color:var(--c-success)">双随机</span>
             <span v-else>{{ FREQ_LABELS[row.freqType] || row.freqType || '—' }}</span>
-            <span v-if="row.isTemp" class="tag-overdue" style="margin-left:4px">临时{{ row.tempSeq }}</span>
+            <span v-if="row.isTemp" style="margin-left:6px;color:var(--c-warning);font-size:11px">临时{{ row.tempSeq }}</span>
           </template>
         </el-table-column>
         <el-table-column label="业务线" width="90">
@@ -141,7 +141,7 @@ export default {
             <span v-else class="tag-pending">待检查</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120" fixed="right">
+        <el-table-column label="操作" width="135" fixed="right">
           <template #default="{row}">
             <el-button text type="primary" @click="openTask(row)">{{ isDone(row) ? '查看详情' : '执行检查' }}</el-button>
           </template>
