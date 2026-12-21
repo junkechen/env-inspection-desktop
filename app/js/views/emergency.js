@@ -1,4 +1,6 @@
 import { api, rpc } from '../api.js';
+import { store } from '../store.js';
+import { isSafetyEnvStaff } from '../permission.js';
 
 // 重污染天气应急（独立页，对齐 APK emergency_screens.dart 六大块）
 //   1) 公示牌档案 em_profile        —— 应急公示牌信息查看
@@ -7,6 +9,7 @@ import { api, rpc } from '../api.js';
 //   4) 车辆异常上报 em_vehicle_report —— 拍照上报台账
 //   5) 应急协议 em_contract         —— 协议台账
 //   6) 减排量看板 em_reduction_daily —— 只读日报看板
+//   7) 应急事件 em_event（v3.7.100）   —— 安环部/admin 新建/编辑/删除，全员可见
 // 电脑端定位：台账查看/管理（签收手写、拍照打卡为移动端现场动作，不在此执行）。
 // 离线补传：移动端离线数据落本地队列后补传，台账以云端为准。
 const EM_COLLECTIONS = {
@@ -34,8 +37,9 @@ export default {
     <p class="page-sub">应急台账中心（公示牌 / 红头文件签收 / 措施打卡 / 车辆上报 / 协议 / 减排看板）；现场签收与拍照打卡请在手机端操作</p>
     <div class="toolbar">
       <el-button :icon="Refresh" @click="load" :loading="loading">刷新</el-button>
+      <el-button v-if="canManageEmEvent" type="primary" :icon="Plus" @click="openEmEventCreate">新建应急事件</el-button>
       <span class="spacer"></span>
-      <span class="page-sub" v-if="!loading">文件 {{ docs.length }} · 措施 {{ measures.length }} · 打卡 {{ checkins.length }} · 车辆上报 {{ vehicles.length }}</span>
+      <span class="page-sub" v-if="!loading">文件 {{ docs.length }} · 措施 {{ measures.length }} · 打卡 {{ checkins.length }} · 车辆上报 {{ vehicles.length }} · 事件 {{ events.length }}</span>
     </div>
 
     <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="card" />
@@ -61,6 +65,12 @@ export default {
           </el-table-column>
           <el-table-column label="说明" min-width="180" show-overflow-tooltip>
             <template #default="{row}">{{ row.remark || row.description || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="220" fixed="right" v-if="canManageEmEvent">
+            <template #default="{row}">
+              <el-button text type="info" :icon="Edit" size="small" @click="openEmEventEdit(row)">编辑</el-button>
+              <el-button text type="danger" :icon="Delete" size="small" @click="removeEmEvent(row)">删除</el-button>
+            </template>
           </el-table-column>
         </el-table>
         <el-empty v-if="!loading && !events.length" description="暂无应急事件（由平台推送）" />
@@ -270,12 +280,56 @@ export default {
     <el-dialog v-model="photoOpen" title="图片查看" width="640px">
       <img v-if="photoUrl" :src="photoUrl" style="width:100%;border-radius:8px" alt="图片" />
     </el-dialog>
+
+    <!-- 应急事件新建/编辑（v3.7.100，仅 安环部/admin） -->
+    <el-dialog v-model="emEventVisible" :title="emEventEditId ? '编辑应急事件' : '新建应急事件'" width="640px" :close-on-click-modal="false">
+      <el-form :model="emEventForm" label-width="100px">
+        <el-form-item label="事件名称" required>
+          <el-input v-model="emEventForm.title" placeholder="如：重污染天气黄色预警" />
+        </el-form-item>
+        <el-form-item label="预警等级" required>
+          <el-select v-model="emEventForm.level" style="width:100%">
+            <el-option label="Ⅲ级" value="Ⅲ" />
+            <el-option label="Ⅱ级" value="Ⅱ" />
+            <el-option label="Ⅰ级" value="Ⅰ" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="企业" required>
+          <el-select v-model="emEventForm.enterpriseId" style="width:100%">
+            <el-option label="冠洲股份（6）" value="6" />
+            <el-option label="鼎鑫公司（7）" value="7" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="发文字号">
+          <el-input v-model="emEventForm.govDocNo" placeholder="如：环应急[2026]XX号" />
+        </el-form-item>
+        <el-form-item label="开始时间" required>
+          <el-date-picker v-model="emEventForm.startTime" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" style="width:100%" />
+        </el-form-item>
+        <el-form-item label="状态" required>
+          <el-select v-model="emEventForm.status" style="width:100%">
+            <el-option label="已下发" value="issued" />
+            <el-option label="草稿" value="draft" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="通告内容">
+          <el-input v-model="emEventForm.notice" type="textarea" :rows="4" placeholder="应急通告主要内容" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="emEventVisible=false">取消</el-button>
+        <el-button type="primary" :loading="emEventSaving" @click="saveEmEvent">{{ emEventEditId ? '保存修改' : '新建' }}</el-button>
+      </template>
+    </el-dialog>
   </div>`,
 
   setup() {
     const { ref, computed, onMounted } = Vue;
-    const { Refresh } = ElementPlusIconsVue;
+    const { Refresh, Plus, Edit, Delete } = ElementPlusIconsVue;
+    const { emEvents, createEmEvent, updateEmEvent, deleteEmEvent } = api;
     const { getFileUrl } = api;
+    const me = computed(() => store.user || {});
+    const canManageEmEvent = computed(() => isSafetyEnvStaff(me.value) || (me.value && me.value.role === 'admin'));
     const tab = ref('event');
     const loading = ref(false);
     const error = ref('');
@@ -294,6 +348,14 @@ export default {
     const receiptList = ref([]);
     const photoOpen = ref(false);
     const photoUrl = ref('');
+
+    // 应急事件新建/编辑状态（v3.7.100）
+    const emEventVisible = ref(false);
+    const emEventEditId = ref('');
+    const emEventSaving = ref(false);
+    const emEventForm = ref({
+      title: '', level: 'Ⅲ', enterpriseId: 6, govDocNo: '', startTime: '', status: 'issued', notice: ''
+    });
 
     function levelLabel(lv) {
       const s = String(lv || '').trim();
@@ -382,13 +444,72 @@ export default {
       }
     }
 
+    // ---------- 应急事件 CRUD（v3.7.100） ----------
+    function openEmEventCreate() {
+      emEventEditId.value = '';
+      emEventForm.value = { title: '', level: 'Ⅲ', enterpriseId: 6, govDocNo: '', startTime: '', status: 'issued', notice: '' };
+      emEventVisible.value = true;
+    }
+    function openEmEventEdit(row) {
+      emEventEditId.value = row._id || row.id || '';
+      emEventForm.value = {
+        title: row.title || '',
+        level: row.level || 'Ⅲ',
+        enterpriseId: row.enterpriseId != null ? Number(row.enterpriseId) : 6,
+        govDocNo: row.govDocNo || '',
+        startTime: row.startTime || '',
+        status: row.status || 'issued',
+        notice: row.notice || ''
+      };
+      emEventVisible.value = true;
+    }
+    async function saveEmEvent() {
+      const f = emEventForm.value;
+      if (!f.title || !f.level || !f.enterpriseId || !f.startTime || !f.status) {
+        ElementPlus.ElMessage.warning('请填写事件名称、预警等级、企业、开始时间和状态');
+        return;
+      }
+      emEventSaving.value = true;
+      try {
+        if (emEventEditId.value) {
+          await updateEmEvent(emEventEditId.value, f);
+          ElementPlus.ElMessage.success('应急事件已更新');
+        } else {
+          await createEmEvent(f);
+          ElementPlus.ElMessage.success('应急事件已新建');
+        }
+        emEventVisible.value = false;
+        await load();
+      } catch (e) {
+        ElementPlus.ElMessage.error(e && e.message ? e.message : '保存失败');
+      } finally {
+        emEventSaving.value = false;
+      }
+    }
+    async function removeEmEvent(row) {
+      try {
+        await ElementPlus.ElMessageBox.confirm('确定删除应急事件「' + (row.title || '无标题') + '」？删除后不可恢复。', '删除确认', {
+          confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning'
+        });
+      } catch (e) { return; }
+      try {
+        await deleteEmEvent(row._id || row.id);
+        ElementPlus.ElMessage.success('应急事件已删除');
+        await load();
+      } catch (e) {
+        ElementPlus.ElMessage.error(e && e.message ? e.message : '删除失败');
+      }
+    }
+
     onMounted(load);
     return {
-      Refresh, tab, loading, error,
+      Refresh, Plus, Edit, Delete, tab, loading, error, canManageEmEvent,
       events, profiles, docs, measures, checkins, vehicles, contracts, reductions, receipts, photos,
       docRows, checkinRows, vehicleRows, reductionRows, eventRows,
       receiptOpen, currentDoc, receiptList, receiptPct, openDocReceipts,
       photoOpen, photoUrl, openPhoto,
+      emEventVisible, emEventEditId, emEventSaving, emEventForm,
+      openEmEventCreate, openEmEventEdit, saveEmEvent, removeEmEvent,
       levelLabel, fmtTs, load
     };
   }

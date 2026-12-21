@@ -122,6 +122,7 @@ export default {
             <el-button v-if="canFillCorrective(me,row) && (row.status==='已确认'||row.status==='整改中')" text type="warning" :icon="Edit" @click="openCorrective(row)">纠正措施</el-button>
             <el-button v-if="canResubmitFeedback(me,row)" text type="warning" :icon="RefreshRight" @click="openResubmit(row)">重新反馈</el-button>
             <el-button v-if="canReviewAssessment(me,row)" text type="danger" :icon="CircleCheck" @click="openReview(row)">审核</el-button>
+            <el-button v-if="isAdmin(me)" text type="info" :icon="Edit" @click="openEdit(row)">修改</el-button>
             <el-button v-if="isAdmin(me) || isSafetyEnvStaff(me)" text type="danger" :icon="Delete" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -306,7 +307,7 @@ export default {
     </el-dialog>
 
     <!-- 下发落实单 -->
-    <el-dialog v-model="createVisible" :title="'下发落实单'" width="640px" :close-on-click-modal="false">
+    <el-dialog v-model="createVisible" :title="editId ? '修改落实单' : '下发落实单'" width="640px" :close-on-click-modal="false">
       <el-form :model="form" label-width="130px">
         <el-form-item label="落实单编号"><el-input v-model="form.reportNo" placeholder="自动生成，可修改" /></el-form-item>
         <el-form-item label="受审核部门" required><el-input v-model="form.auditedDept" /></el-form-item>
@@ -324,7 +325,7 @@ export default {
       </el-form>
       <template #footer>
         <el-button @click="createVisible=false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">下发</el-button>
+        <el-button type="primary" :loading="saving" @click="save">{{ editId ? '保存修改' : '下发' }}</el-button>
       </template>
     </el-dialog>
   </div>`,
@@ -357,6 +358,7 @@ export default {
     const reviewVisible = ref(false);
     const reviewForm = reactive({ approve: true, opinion: '', reasonType: '', note: '', attachments: [], deadline: '' });
     const createVisible = ref(false);
+    const editId = ref('');
     const form = reactive({
       reportNo: '', auditedDept: '', auditedPerson: '', auditor: '', participants: '',
       nature: '一般不符合', basis: [], basisOther: '', category: '其他', feedbackDays: 7, statement: ''
@@ -624,10 +626,26 @@ export default {
       const d = new Date();
       const p = (n) => String(n).padStart(2, '0');
       const datePart = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
+      editId.value = '';
       form.reportNo = 'MK-' + datePart + '-' + String(Math.floor(Math.random() * 900) + 100);
       form.auditedDept = ''; form.auditedPerson = ''; form.auditor = u.name || u.username || '';
       form.participants = ''; form.nature = '一般不符合'; form.basis = []; form.basisOther = '';
       form.category = '其他'; form.feedbackDays = 7; form.statement = '';
+      createVisible.value = true;
+    }
+    function openEdit(row) {
+      editId.value = row._id || row.id || '';
+      form.reportNo = row.reportNo || '';
+      form.auditedDept = row.auditedDept || '';
+      form.auditedPerson = row.auditedPerson || '';
+      form.auditor = row.auditor || '';
+      form.participants = row.participants || '';
+      form.basis = Array.isArray(row.basis) ? [...row.basis] : [];
+      form.basisOther = row.basisOther || '';
+      form.nature = row.nature || '一般不符合';
+      form.category = row.category || '其他';
+      form.feedbackDays = Number(row.feedbackDays || 7);
+      form.statement = row.statement || '';
       createVisible.value = true;
     }
     async function save() {
@@ -638,7 +656,7 @@ export default {
         const u = store.user || {};
         const now = new Date().toISOString();
         const fd = new Date(now); fd.setDate(fd.getDate() + (form.feedbackDays || 7));
-        await api.createAssessment({
+        const base = {
           reportNo: form.reportNo,
           auditedDept: form.auditedDept,
           auditedPerson: form.auditedPerson,
@@ -649,28 +667,37 @@ export default {
           nature: form.nature,
           statement: form.statement,
           feedbackDays: form.feedbackDays,
-          feedbackDeadline: fd.toISOString(),
           category: form.category,
-          status: '待确认',
-          accepted: null,
-          acceptSignatureName: '',
-          acceptSignatureUrl: '',
-          acceptSignedAt: null,
-          causeAnalysis: '', correctiveActions: '', completionStatus: '', auditorOpinion: '',
-          correctiveFilledBy: '', correctiveFilledAt: null,
-          // v3.7.42 闭环字段默认值（与手机端 toJson 序列化对齐）
-          feedbackRound: 0,
-          feedbackAttachments: [],
-          rejectionAttachments: [],
-          rejectionReasonType: '',
-          resubmitDeadline: null,
-          actionHistory: [],
-          version: 1,
-          createdById: u._id || '', createdByName: u.name || u.username || '',
-          deptCode: deptOf(currentDept() || 'ENV') || 'JN',
-          createdAt: now, updatedAt: now
-        });
-        ElMessage.success('落实单已下发');
+          updatedAt: now
+        };
+        if (editId.value) {
+          await api.updateAssessment(editId.value, base);
+          ElMessage.success('落实单已修改');
+        } else {
+          await api.createAssessment({
+            ...base,
+            feedbackDeadline: fd.toISOString(),
+            status: '待确认',
+            accepted: null,
+            acceptSignatureName: '',
+            acceptSignatureUrl: '',
+            acceptSignedAt: null,
+            causeAnalysis: '', correctiveActions: '', completionStatus: '', auditorOpinion: '',
+            correctiveFilledBy: '', correctiveFilledAt: null,
+            // v3.7.42 闭环字段默认值（与手机端 toJson 序列化对齐）
+            feedbackRound: 0,
+            feedbackAttachments: [],
+            rejectionAttachments: [],
+            rejectionReasonType: '',
+            resubmitDeadline: null,
+            actionHistory: [],
+            version: 1,
+            createdById: u._id || '', createdByName: u.name || u.username || '',
+            deptCode: deptOf(currentDept() || 'ENV') || 'JN',
+            createdAt: now
+          });
+          ElMessage.success('落实单已下发');
+        }
         createVisible.value = false;
         load();
       } catch (e) { ElMessage.error(e.message); }
@@ -682,7 +709,12 @@ export default {
       } catch (e) { return; }
       saving.value = true;
       try {
-        await api.updateAssessment(row._id || row.id, { isDeleted: true, deletedAt: new Date().toISOString() });
+        await api.updateAssessment(row._id || row.id, {
+          isDeleted: true,
+          deletedAt: new Date().toISOString(),
+          deletedBy: (store.user && (store.user.name || store.user.username)) || '',
+          updatedAt: new Date().toISOString()
+        });
         ElMessage.success('落实单已删除');
         load();
       } catch (e) { ElMessage.error(e.message); }
@@ -806,12 +838,12 @@ export default {
       canCreateAssessment, canSignAssessment, canFillCorrective, canReviewAssessment,
       canResubmitFeedback, isAdmin, isSafetyEnvStaff,
       detailVisible, current, signVisible, signForm,
-      fbVisible, fbMode, fbForm, reviewVisible, reviewForm, createVisible, form,
+      fbVisible, fbMode, fbForm, reviewVisible, reviewForm, createVisible, editId, form,
       lastRejectionNote,
       search, reset, onPage, onSize, openDetail, openSign, onSignUpload, submitSign,
       openCorrective, openResubmit, onFbUpload, submitFeedback,
       openReview, onRejectUpload, submitReview,
-      openCreate, save, remove, exportPdf, exportPdfOne, exportExcel,
+      openCreate, openEdit, save, remove, exportPdf, exportPdfOne, exportExcel,
       statusClass, fmtDate, actionLabel, timelineType,
       Search, Refresh, RefreshRight, Plus, View, Printer, Download, ArrowLeft, Edit, Delete, EditPen, CircleCheck, STATUS_MAP, SEVERITY_MAP
     };

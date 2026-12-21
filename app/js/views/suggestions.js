@@ -10,7 +10,7 @@ import { deptOf } from '../business.js';
 // 合理化建议字段与状态严格对齐 APK（suggestion.dart）：
 //   category 存中文（节能降耗…）；status 存中文（待评审/已采纳/未采纳/已实施）；
 //   scores[].{feasibility,benefit,innovation} 0-10；weighted = 可行*0.4 + 效益*0.4 + 创新*0.2；
-//   level ∈ {一等奖,二等奖,三等奖,优秀奖}。
+//   level ∈ {A+,A-,B+,B-,C+,C-}（v3.7.98 等级制）。
 const CATEGORY_OPTS = ['节能降耗', '安全生产', '环境保护', '工艺优化', '设备改进', '管理提升', '其他'];
 const STATUS_OPTS = [
   { value: '待评审', label: '待评审' },
@@ -18,7 +18,7 @@ const STATUS_OPTS = [
   { value: '未采纳', label: '未采纳' },
   { value: '已实施', label: '已实施' }
 ];
-const LEVEL_OPTS = ['一等奖', '二等奖', '三等奖', '优秀奖'];
+const LEVEL_OPTS = ['A+', 'A-', 'B+', 'B-', 'C+', 'C-']; // v3.7.98 等级制
 
 function statusClass(st) {
   if (st === '已采纳' || st === '已实施') return 'tag-closed';
@@ -85,6 +85,7 @@ export default {
             <el-button v-if="canScoreSuggestion(me) && row.status==='待评审'" text type="success" :icon="Star" @click="openScore(row)">评分</el-button>
             <el-button v-if="canResolveSuggestion(me) && row.status==='待评审'" text type="danger" :icon="Settlement" @click="openResolve(row)">决议</el-button>
             <el-button v-if="canEdit(row)" text type="info" :icon="Edit" @click="openEdit(row)">编辑</el-button>
+            <el-button v-if="canWithdraw(row)" text type="warning" :icon="RefreshLeft" @click="withdraw(row)">撤回</el-button>
             <el-button v-if="isAdmin(me)" text type="danger" :icon="Delete" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -227,7 +228,7 @@ export default {
   setup() {
     const { ref, reactive, onMounted, watch, computed } = Vue;
     const { ElMessage } = ElementPlus;
-    const { Search, Refresh, Plus, View, Download, ArrowLeft, Edit, Delete, Pointer, Star, Settlement } = ElementPlusIconsVue;
+    const { Search, Refresh, Plus, View, Download, ArrowLeft, Edit, Delete, Pointer, Star, Settlement, RefreshLeft } = ElementPlusIconsVue;
 
     const me = computed(() => store.user || {});
     const list = ref([]);
@@ -244,7 +245,7 @@ export default {
     const scoreVisible = ref(false);
     const scoreForm = reactive({ feasibility: 5, benefit: 5, innovation: 5 });
     const resolveVisible = ref(false);
-    const resolveForm = reactive({ status: '已采纳', level: '优秀奖', note: '' });
+    const resolveForm = reactive({ status: '已采纳', level: 'C-', note: '' });
     const createVisible = ref(false);
     const editId = ref(null);
     const saving = ref(false);
@@ -274,6 +275,16 @@ export default {
       if (isAdmin(me.value)) return true;
       // 提案人本人且尚未进入决议（待评审）可编辑
       return (row.name === (me.value.name || me.value.username)) && row.status === '待评审';
+    }
+    // U4：提报人本人撤回（软删除）——仅本人、仅待评审可撤回
+    function canWithdraw(row) {
+      if (!row) return false;
+      if (row.status !== '待评审') return false;
+      // 判断本人优先 reporterId，历史数据无该字段时按姓名匹配
+      const rid = row.reporterId != null ? String(row.reporterId) : '';
+      const keys = new Set([me.value._id, me.value.id, me.value.username, me.value.name].filter(Boolean).map(String));
+      if (rid && keys.has(rid)) return true;
+      return row.name === (me.value.name || me.value.username);
     }
 
     function closeTopDialog() {
@@ -366,7 +377,7 @@ export default {
     function openResolve(row) {
       current.value = row;
       resolveForm.status = '已采纳';
-      resolveForm.level = '优秀奖';
+      resolveForm.level = 'C-';
       resolveForm.note = '';
       resolveVisible.value = true;
     }
@@ -468,6 +479,26 @@ export default {
       } catch (e) { ElMessage.error(e.message); }
       finally { saving.value = false; }
     }
+    // U4：提报人撤回——软删除，写 isDeleted/deletedAt/deletedBy/updatedAt
+    async function withdraw(row) {
+      try {
+        await ElementPlus.ElMessageBox.confirm('撤回后将从列表移除（软删除，可在云端恢复）。确定撤回吗？', '撤回建议', { type: 'warning', confirmButtonText: '确定撤回', cancelButtonText: '取消' });
+      } catch (e) { return; }
+      saving.value = true;
+      try {
+        const u = store.user || {};
+        const id = row._id || row.id;
+        await api.updateSuggestion(id, {
+          isDeleted: true,
+          deletedAt: new Date().toISOString(),
+          deletedBy: u.name || u.username || '',
+          updatedAt: new Date().toISOString()
+        });
+        ElMessage.success('建议已撤回');
+        load();
+      } catch (e) { ElMessage.error(e.message); }
+      finally { saving.value = false; }
+    }
 
     function ts() {
       const d = new Date();
@@ -503,12 +534,12 @@ export default {
 
     return {
       CATEGORY_OPTS, STATUS_OPTS, LEVEL_OPTS, list, total, page, size, loading, kw, filterStatus, filterCategory, me,
-      canLikeSuggestion, canScoreSuggestion, canResolveSuggestion, isAdmin, isSafetyEnvStaff, canEdit,
+      canLikeSuggestion, canScoreSuggestion, canResolveSuggestion, isAdmin, isSafetyEnvStaff, canEdit, canWithdraw,
       detailVisible, current, scoreVisible, scoreForm, resolveVisible, resolveForm, createVisible, editId, saving, uploading, exporting, form,
       search, reset, onPage, onSize, openDetail, toggleLike, isLiked, openScore, submitScore, openResolve, submitResolve,
-      onCreateUpload, openCreate, openEdit, save, remove, exportExcel,
+      onCreateUpload, openCreate, openEdit, save, remove, withdraw, exportExcel,
       avgScore, weighted, statusClass, fmtDate,
-      Search, Refresh, Plus, View, Download, ArrowLeft, Edit, Delete, Pointer, Star, Settlement, STATUS_MAP, SEVERITY_MAP
+      Search, Refresh, Plus, View, Download, ArrowLeft, Edit, Delete, Pointer, Star, Settlement, RefreshLeft, STATUS_MAP, SEVERITY_MAP
     };
   }
 };

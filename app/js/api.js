@@ -130,7 +130,9 @@ const COLLECTION_TTL = {
   training_questions: 5 * 60 * 1000,
   // 题库包（v3.7.50）：手机端分片上传的生成题本体（gen_pkg_*）+ 清单（gen_manifest），
   // 一次全量 ≈2.6MB，5 分钟缓存与 training_questions 一致
-  training_question_banks: 5 * 60 * 1000
+  training_question_banks: 5 * 60 * 1000,
+  // 重污染天气应急事件（v3.7.100）：安环部/admin 发布，全员可见，TTL 较短以便事件变动及时同步
+  em_event: 2 * 60 * 1000
 };
 
 // 是否写入 localStorage（仅内存缓存则刷新页面即失效）。
@@ -709,6 +711,63 @@ export const api = {
     return r;
   },
 
+  // ---------- 重污染天气应急事件（集合 em_event，v3.7.100） ----------
+  // 权限：安环部/admin 可新建/编辑/删除；全员可见（事件由平台推送，桌面端仅做台账管理）
+  // 字段：title, level(Ⅲ/Ⅱ/Ⅰ), enterpriseId(数字：冠洲6/鼎鑫7), govDocNo, startTime, notice, status(issued/draft)
+  emEvents: async (params = {}) => {
+    const all = await queryCollection('em_event');
+    const kw = (params.keyword || '').trim();
+    let list = (all || []).filter((e) => !e.isDeleted && e.status !== 'deleted');
+    if (params.status && params.status !== 'all') list = list.filter((e) => e.status === params.status);
+    if (params.level && params.level !== 'all') list = list.filter((e) => e.level === params.level);
+    if (kw) list = list.filter((e) =>
+      (e.title || '').indexOf(kw) >= 0 || (e.govDocNo || '').indexOf(kw) >= 0 || (e.notice || '').indexOf(kw) >= 0);
+    list = [...list].sort((a, b) => fmt(b.startTime || b.createdAt || '').localeCompare(fmt(a.startTime || a.createdAt || '')));
+    return paginate(list, params.page, params.size);
+  },
+  createEmEvent: async (e) => {
+    const payload = Object.assign({
+      title: e.title || '',
+      level: e.level || 'Ⅲ',
+      enterpriseId: e.enterpriseId || 0,
+      govDocNo: e.govDocNo || '',
+      startTime: e.startTime || new Date().toISOString(),
+      notice: e.notice || '',
+      status: e.status || 'issued',
+      isDeleted: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+    const r = await rpc('add', { collection: 'em_event', data: payload });
+    invalidate(cachePrefix('em_event'));
+    return r;
+  },
+  updateEmEvent: async (id, e) => {
+    const q = id.length > 24 ? { id } : { _id: id };
+    const payload = Object.assign({
+      title: e.title || '',
+      level: e.level || 'Ⅲ',
+      enterpriseId: e.enterpriseId || 0,
+      govDocNo: e.govDocNo || '',
+      startTime: e.startTime || '',
+      notice: e.notice || '',
+      status: e.status || 'issued',
+      updatedAt: new Date().toISOString()
+    });
+    const r = await rpc('update', { collection: 'em_event', query: q, data: payload });
+    invalidate(cachePrefix('em_event'));
+    return r;
+  },
+  deleteEmEvent: async (id) => {
+    const q = id.length > 24 ? { id } : { _id: id };
+    const r = await rpc('update', {
+      collection: 'em_event', query: q,
+      data: { isDeleted: true, deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+    });
+    invalidate(cachePrefix('em_event'));
+    return r;
+  },
+
   // ---------- 模块考核落实单（集合 moduleAssessments） ----------
   // 可见性过滤在服务端已收窄（非安环部只拉自己为被审核人的单子）；
   // 内存侧再按 canViewAssessment 兜底（同机换号/越权残留）。
@@ -876,7 +935,8 @@ export const api = {
       ['work_permits', { isDeleted: { $ne: true } }],
       ['training_resources', { isDeleted: { $ne: true } }],
       ['training_records', { isDeleted: { $ne: true } }],
-      ['training_questions', { isDeleted: { $ne: true } }]
+      ['training_questions', { isDeleted: { $ne: true } }],
+      ['em_event', { isDeleted: { $ne: true } }]
     ];
     for (const [collection, query] of jobs) {
       warm(collectionKey(collection, query), async () => {

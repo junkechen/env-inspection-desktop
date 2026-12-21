@@ -120,7 +120,9 @@ export default {
     const detailOpen = ref(false);
     const detailTitle = ref('');
     const detailIssues = ref([]);
-    let hazards = [];
+    // 必须用 ref：否则 load() 里赋值不会触发 issues/yearOpts 等 computed 重算，
+    // 首次渲染时缓存空数组 → 页面恒 0 条（v1.0.56 总览驾驶舱无数据根因）。
+    const hazards = ref([]);
     let yearAll = ['全部'];
 
     const STATUS_DEFS_REF = STATUS_DEFS;
@@ -129,7 +131,7 @@ export default {
     ];
 
     const issues = computed(() => {
-      let list = hazards;
+      let list = hazards.value;
       if (filterBiz.value) list = list.filter(h => businessOf(h) === filterBiz.value);
       if (year.value !== '全部') {
         const y = parseInt(year.value, 10);
@@ -145,7 +147,7 @@ export default {
 
     const yearOpts = computed(() => {
       // 年份候选基于业务过滤后的全量（不含年份筛选），已关业务年份不出现
-      let list = filterBiz.value ? hazards.filter(h => businessOf(h) === filterBiz.value) : hazards;
+      let list = filterBiz.value ? hazards.value.filter(h => businessOf(h) === filterBiz.value) : hazards.value;
       const ys = [...new Set(list.map(h => (h.createdAt ? new Date(h.createdAt) : null))
         .filter(t => t && !isNaN(t)).map(t => String(t.getFullYear())))].sort().reverse();
       return ['全部'].concat(ys);
@@ -210,11 +212,11 @@ export default {
       try {
         const user = store.user || {};
         const hr = await api.hazards({ page: 1, size: 0 });
-        hazards = (hr.list || []).filter(h => inDeptScope(h, user));
+        hazards.value = (hr.list || []).filter(h => inDeptScope(h, user));
         compute();
       } catch (e) {
         ElementPlus.ElMessage.error('加载失败：' + ((e && e.message) || '未知错误'));
-        hazards = [];
+        hazards.value = [];
       } finally {
         loading.value = false;
       }

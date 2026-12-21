@@ -1,7 +1,7 @@
 {
-  "version": "1.0.55",
-  "exeName": "GZInspection_v1.0.55.exe",
-  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.55.exe",
-  "notes": "v1.0.55 全页面表格列重叠修复：\n① 审计所有桌面端表格页面，给 13 处长文本列补齐 show-overflow-tooltip：用户管理（角色、业务类型）、功能开关（功能、生效范围、角色/白名单）、消息催办（接收人、发送人）、模块考核（受审核部门）、配置管理（名称×2、归属科室、已赋权用户、所属业务）、总览驾驶舱（类别）。\n② 用户管理“操作”列加宽 90→140，避免下拉菜单被裁剪。\n③ 风险排查页 v1.0.54 修复保持不变（单号/名称省略号截断、副行间距、类型标签纯文字、操作列 135px）。\n④ 其他页面（公司检查、部门、仪表盘、作业票、隐患、建议、应急、排名、培训、双随机名单池、临时抽查）长文本列已有 tooltip，无需改动。\n⑤ 单元测试 13 套 216 用例全部通过。",
-  "publishedAt": "2026-12-12"
+  "version": "1.0.57",
+  "exeName": "GZInspection_v1.0.57.exe",
+  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.57.exe",
+  "notes": "v1.0.57 桌面端修复：\n① 更新提示误报 APK：桌面端改读专属 app_update_desktop 配置（不再读安卓 app_update），无配置回退 GitHub Release 版本检测，不再弹出 3.7.x APK 升级提示。\n② 总览驾驶舱无数据：hazards 改为响应式 ref，修复 computed 缓存空数组。\n③ 车间自查排名 / 公司级检查「较上期」百分比取整（不再出现 37.9310344827% 长小数）。\n④ 重污染应急页面渲染崩溃：补 store 导入（ReferenceError: store is not defined）。\n⑤ 版本号 v1.0.56 → v1.0.57；13 套单元测试 236 用例全通过。",
+  "publishedAt": "2026-12-21"
 }

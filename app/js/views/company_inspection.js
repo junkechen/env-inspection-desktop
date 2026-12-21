@@ -66,8 +66,8 @@ export default {
             <el-table-column label="较上期" width="120" align="center">
               <template #default="{row}">
                 <span v-if="row.trend === null || row.trend === undefined" style="color:var(--c-text-2)">—</span>
-                <span v-else-if="row.trend > 0" class="tag-overdue">↑ {{ row.trend }}%</span>
-                <span v-else-if="row.trend < 0" class="tag-closed">↓ {{ -row.trend }}%</span>
+                <span v-else-if="row.trend > 0" class="tag-overdue">↑ {{ trendRounded(row.trend) }}%</span>
+                <span v-else-if="row.trend < 0" class="tag-closed">↓ {{ trendRounded(row.trend) }}%</span>
                 <span v-else style="color:var(--c-text-2)">持平</span>
               </template>
             </el-table-column>
@@ -95,8 +95,8 @@ export default {
             <el-table-column label="较上期" width="120" align="center">
               <template #default="{row}">
                 <span v-if="row.trend === null || row.trend === undefined" style="color:var(--c-text-2)">—</span>
-                <span v-else-if="row.trend > 0" class="tag-overdue">↑ {{ row.trend }}%</span>
-                <span v-else-if="row.trend < 0" class="tag-closed">↓ {{ -row.trend }}%</span>
+                <span v-else-if="row.trend > 0" class="tag-overdue">↑ {{ trendRounded(row.trend) }}%</span>
+                <span v-else-if="row.trend < 0" class="tag-closed">↓ {{ trendRounded(row.trend) }}%</span>
                 <span v-else style="color:var(--c-text-2)">持平</span>
               </template>
             </el-table-column>
@@ -252,12 +252,18 @@ export default {
       }
     }
 
+    // 较上期百分比取整（非零变化至少显示 1%，避免小数/0% 误读）
+    function trendRounded(t) {
+      const a = Math.abs(Number(t) || 0);
+      return Math.max(1, Math.round(a));
+    }
+
     onMounted(load);
     return {
       PERIODS, CATEGORY_MAP, period, filterBiz, filterCat, bizOpts, catOpts, tab,
       inspectors, depts, issues, loading, error, Refresh,
       detailOpen, detailTitle, detailIssues,
-      deptNameOf, topBadge, statusLabel, fmtDate, load, compute, openDetail, goHazard
+      deptNameOf, topBadge, statusLabel, fmtDate, trendRounded, load, compute, openDetail, goHazard
     };
   }
 };
