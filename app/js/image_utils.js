@@ -29,6 +29,70 @@ export async function resolveImageUrl(url, force = false) {
   return url; // 失败时返回原值，避免 UI 出现空链
 }
 
+// 把任意图片引用（cloud:// fileID 或 http(s) URL）转成渲染层可直接显示的地址（v1.0.58）。
+// Electron 下统一走主进程下载为 data URL：Win10/旧 Chromium 无法验证云存储证书链，
+// 直接把 https 塞给 <img>/<el-image> 会显示「加载失败」（见 main.js app:fetch-image-url 注释）。
+// Web 环境（无 electronAPI）直接返回 https 地址。
+export async function resolveImageForDisplay(url) {
+  if (!url) return url;
+  const raw = String(url).trim();
+  if (!raw) return raw;
+  let target = raw;
+  if (isCloudFile(raw)) {
+    target = await resolveImageUrl(raw);
+    if (!target || target === raw) return raw; // 解析失败：原样返回，保留原值便于下次重试
+  } else if (!/^https?:\/\//i.test(raw)) {
+    return raw; // 本地路径 / 相对路径 / data: 等原样返回
+  }
+  const electronApi = (typeof window !== 'undefined' && window.electronAPI && window.electronAPI.fetchImageUrl)
+    ? window.electronAPI : null;
+  if (!electronApi) return target;
+  const tryFetch = async (u) => {
+    try { return await electronApi.fetchImageUrl(u); } catch (e) { return { error: (e && e.message) || 'fetch failed' }; }
+  };
+  let r = await tryFetch(target);
+  if (r && r.dataUrl) return r.dataUrl;
+  // 403 多为签名过期：cloud:// 强制刷新临时 URL 后重试一次
+  if (r && r.error && String(r.error).includes('403') && isCloudFile(raw)) {
+    const fresh = await resolveImageUrl(raw, true);
+    if (fresh && fresh !== target) {
+      const r2 = await tryFetch(fresh);
+      if (r2 && r2.dataUrl) return r2.dataUrl;
+    }
+  }
+  if (r && r.error) console.warn('[image] 主进程图片代理失败，退回直连:', target, r.error);
+  return target;
+}
+
+// 视图层图片解析辅助（v1.0.58）：维护「原始图片引用 → 可直接显示地址」响应式映射表。
+// 模板统一写成 :src="imgSrc(u)" / :preview-src-list="list.map(imgSrc)"。
+// 数据里存的是 cloud:// 永久引用，直接塞进 <el-image> 浏览器无法加载（显示「加载失败」）。
+// 用法：const { imgSrc, ensureResolved } = createImageResolver();
+export function createImageResolver() {
+  const resolved = (typeof Vue !== 'undefined' && Vue.reactive) ? Vue.reactive({}) : {};
+  function imgSrc(u) {
+    if (u == null || u === '') return u;
+    return resolved[String(u)] || u;
+  }
+  // 批量解析（cloud:// 或 http(s) URL）写入映射表；解析失败不写入，便于下次重试
+  async function ensureResolved(urls) {
+    const arr = (Array.isArray(urls) ? urls : [urls]).filter(Boolean);
+    const todo = [];
+    arr.forEach((u) => {
+      const s = String(u);
+      if (!(isCloudFile(s) || /^https?:\/\//i.test(s))) return;
+      if (resolved[s] || todo.indexOf(s) >= 0) return;
+      todo.push(s);
+    });
+    if (!todo.length) return;
+    await Promise.all(todo.map(async (u) => {
+      const d = await resolveImageForDisplay(u);
+      if (d && d !== u) resolved[u] = d;
+    }));
+  }
+  return { resolved, imgSrc, ensureResolved };
+}
+
 // 批量解析对象内所有照片字段（photos / rectificationPhotos / rectificationHistory[].photos）
 export async function resolveIssuePhotos(issue) {
   if (!issue) return issue;

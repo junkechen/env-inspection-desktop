@@ -491,3 +491,32 @@ body {
 .el-tabs__item.is-active { color: var(--c-primary); }
 .el-tabs__active-bar { background-color: var(--c-primary); }
 .el-tabs__nav-wrap::after { background-color: var(--c-border); }
+
+/* v1.0.58 重污染应急：一厂一策看板 + 减排量看板（对齐 APK v3.7.95/v3.7.97） */
+.em-plan-list { display: flex; flex-direction: column; gap: 14px; }
+.em-plan-card { background: rgba(15, 23, 42, .55); border: 1px solid var(--c-border); border-radius: 10px; padding: 14px; }
+.em-plan-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.em-plan-name { font-size: 16px; font-weight: 700; color: #fff; }
+.em-plan-tag { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: rgba(0, 229, 160, .14); color: var(--c-primary); }
+.em-plan-kv { display: flex; flex-wrap: wrap; gap: 6px 22px; color: var(--c-text-soft); font-size: 12.5px; margin-bottom: 10px; }
+.em-plan-kv i { font-style: normal; color: #64748b; margin-right: 6px; }
+.em-lv { border: 1px solid; border-radius: 8px; padding: 8px; margin-top: 10px; }
+.em-lv-title { color: #1f2937; font-weight: 700; font-size: 13px; text-align: center; padding: 5px 0; border-radius: 5px; }
+.em-lv-table, .em-zone-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12.5px; }
+.em-lv-table th, .em-lv-table td { border: 1px solid rgba(148, 163, 184, .25); padding: 5px 8px; color: var(--c-text); text-align: left; vertical-align: top; }
+.em-lv-table th { color: var(--c-text-soft); font-weight: 600; background: rgba(15, 23, 42, .35); }
+.em-lv-table td:first-child { color: var(--c-text-soft); white-space: nowrap; }
+.em-board { padding: 4px 2px; }
+.em-board-head { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
+.em-board-title { font-size: 16px; font-weight: 700; color: #fff; }
+.em-board-sub { font-size: 12px; color: var(--c-text-soft); margin-top: 4px; }
+.em-board-win { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--c-text-soft); text-align: right; }
+.em-zone { border: 1px solid var(--c-border); border-radius: 10px; padding: 10px 12px; margin-top: 12px; background: rgba(15, 23, 42, .35); }
+.em-zone-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.em-zone-name { font-size: 14px; font-weight: 700; color: #fff; }
+.em-zone-cut { font-size: 11px; color: var(--c-primary); }
+.em-zone-table th, .em-zone-table td { border: 1px solid rgba(148, 163, 184, .22); padding: 6px 8px; text-align: center; color: var(--c-text); }
+.em-zone-table th { color: var(--c-text-soft); font-weight: 600; background: rgba(15, 23, 42, .35); }
+.em-zone-table td:first-child { text-align: left; white-space: nowrap; color: var(--c-text-soft); }
+.em-zone-table tr.is-pred td { background: rgba(242, 201, 76, .12); color: #fde68a; font-weight: 600; }
+.em-board-note { margin-top: 10px; font-size: 11.5px; color: var(--c-text-soft); line-height: 1.6; }

@@ -1,6 +1,7 @@
 import { api, STATUS_MAP, SEVERITY_MAP } from '../api.js';
 import { store } from '../store.js';
 import { uploadFiles } from '../image_upload.js';
+import { createImageResolver } from '../image_utils.js';
 import {
   isAdmin, canLikeSuggestion, canScoreSuggestion, canResolveSuggestion, isSafetyEnvStaff
 } from '../permission.js';
@@ -127,7 +128,7 @@ export default {
 
         <h3 style="margin:14px 0 8px;color:#fff">现场照片</h3>
         <div v-if="current.attachments && current.attachments.length" style="display:flex;gap:8px;flex-wrap:wrap">
-          <el-image v-for="(img,i) in current.attachments" :key="i" :src="img" :preview-src-list="current.attachments" style="width:90px;height:90px;border-radius:8px;border:1px solid var(--c-border)" fit="cover" />
+          <el-image v-for="(img,i) in current.attachments" :key="i" :src="imgSrc(img)" :preview-src-list="(current.attachments||[]).map(imgSrc)" style="width:90px;height:90px;border-radius:8px;border:1px solid var(--c-border)" fit="cover" />
         </div>
         <span v-else style="color:var(--c-text-soft);font-size:13px">暂无图片</span>
 
@@ -213,7 +214,7 @@ export default {
           <div v-if="uploading" style="color:var(--c-text-soft);font-size:12px;margin-top:4px">上传中...</div>
           <div v-if="form.attachments.length" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
             <div v-for="(p,i) in form.attachments" :key="i" style="position:relative">
-              <el-image :src="p" style="width:60px;height:60px;border-radius:6px;border:1px solid var(--c-border)" fit="cover" />
+              <el-image :src="imgSrc(p)" style="width:60px;height:60px;border-radius:6px;border:1px solid var(--c-border)" fit="cover" />
               <el-button circle size="small" style="position:absolute;top:-6px;right:-6px" @click="form.attachments.splice(i,1)">×</el-button>
             </div>
           </div>
@@ -256,11 +257,16 @@ export default {
       date: '', category: '其他', currentSituation: '', proposal: '', expectedBenefit: '', attachments: []
     });
 
+    // v1.0.58：附件/现场照片存 cloud:// fileID，渲染前换临时 https（否则 el-image 显示「加载失败」）
+    const { imgSrc, ensureResolved } = createImageResolver();
+
     function avgScore(row) {
       const s = (row && row.scores) || [];
       if (!s.length) return '';
-      const sum = s.reduce((a, x) => a + weighted(x), 0);
-      return (sum / s.length).toFixed(1);
+      // weighted() 返回字符串（toFixed），必须先转数字再累加，否则 0 + "9.7" + "10.0" 变字符串拼接 → NaN
+      const sum = s.reduce((a, x) => a + (Number(weighted(x)) || 0), 0);
+      const avg = sum / s.length;
+      return isNaN(avg) ? '' : avg.toFixed(1);
     }
     function weighted(x) {
       const f = Number(x.feasibility) || 0, b = Number(x.benefit) || 0, i = Number(x.innovation) || 0;
@@ -321,6 +327,7 @@ export default {
     async function openDetail(row) {
       const r = await api.suggestions({});
       current.value = (r.list || []).find(x => (x._id || x.id) === (row._id || row.id)) || row;
+      await ensureResolved(current.value.attachments || []);
       detailVisible.value = true;
     }
 
@@ -414,6 +421,7 @@ export default {
       try {
         const urls = await uploadFiles(files, api, { targetKb: 80, maxFiles: 9 });
         form.attachments.push(...urls);
+        await ensureResolved(urls);
         ElMessage.success(`已添加 ${urls.length} 张图片`);
       } catch (err) { ElMessage.error(err.message); }
       finally { uploading.value = false; e.target.value = ''; }
@@ -434,6 +442,7 @@ export default {
         currentSituation: row.currentSituation || '', proposal: row.proposal || '', expectedBenefit: row.expectedBenefit || '',
         attachments: Array.isArray(row.attachments) ? row.attachments.slice() : []
       });
+      ensureResolved(form.attachments);
       editId.value = row._id || row.id;
       createVisible.value = true;
     }
@@ -537,7 +546,7 @@ export default {
       canLikeSuggestion, canScoreSuggestion, canResolveSuggestion, isAdmin, isSafetyEnvStaff, canEdit, canWithdraw,
       detailVisible, current, scoreVisible, scoreForm, resolveVisible, resolveForm, createVisible, editId, saving, uploading, exporting, form,
       search, reset, onPage, onSize, openDetail, toggleLike, isLiked, openScore, submitScore, openResolve, submitResolve,
-      onCreateUpload, openCreate, openEdit, save, remove, withdraw, exportExcel,
+      onCreateUpload, openCreate, openEdit, save, remove, withdraw, exportExcel, imgSrc,
       avgScore, weighted, statusClass, fmtDate,
       Search, Refresh, Plus, View, Download, ArrowLeft, Edit, Delete, Pointer, Star, Settlement, RefreshLeft, STATUS_MAP, SEVERITY_MAP
     };

@@ -1,7 +1,7 @@
 {
-  "version": "1.0.57",
-  "exeName": "GZInspection_v1.0.57.exe",
-  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.57.exe",
-  "notes": "v1.0.57 桌面端修复：\n① 更新提示误报 APK：桌面端改读专属 app_update_desktop 配置（不再读安卓 app_update），无配置回退 GitHub Release 版本检测，不再弹出 3.7.x APK 升级提示。\n② 总览驾驶舱无数据：hazards 改为响应式 ref，修复 computed 缓存空数组。\n③ 车间自查排名 / 公司级检查「较上期」百分比取整（不再出现 37.9310344827% 长小数）。\n④ 重污染应急页面渲染崩溃：补 store 导入（ReferenceError: store is not defined）。\n⑤ 版本号 v1.0.56 → v1.0.57；13 套单元测试 236 用例全通过。",
-  "publishedAt": "2026-12-21"
+  "version": "1.0.58",
+  "exeName": "GZInspection_v1.0.58.exe",
+  "exeUrl": "https://github.com/junkechen/env-inspection-desktop/releases/latest/download/GZInspection_v1.0.58.exe",
+  "notes": "v1.0.58 桌面端修复与新增：\n① 重污染应急新增「一厂一策看板」：按企业展示公示牌（类型/绩效、区县行业、法人/责任人电话）+ Ⅲ/Ⅱ/Ⅰ 三级应急措施表（生产/厂区管理/污染治理设施/车辆运输四环节，取 em_measures 真实数据）。\n② 减排量看板重做（对齐 APK v3.7.97 / 小程序 v1.0.45）：改用 em_reduction_baseline + em_reduction_daily 真实数据，六厂区板块式（基准行/预测行/逐日行+减排率），缺失显示「—」不模拟；此前只读空的 em_reduction_daily 导致恒显示暂无数据。\n③ 模块落实单详情「车间签字加载失败」：签字图/反馈附件/驳回附件/操作记录附件统一由 cloud:// 经主进程代理转为可显示地址（含导出 PDF 签字图）。\n④ 合理化建议「现场照片加载失败」：详情照片与提报/编辑实时预览统一解析显示；顺带修复「加权均分 NaN」（字符串累加）。\n⑤ 版本号 v1.0.57 → v1.0.58；13 套 236+ 用例与 13 项真实浏览器 E2E 全通过。",
+  "publishedAt": "2026-12-22"
 }

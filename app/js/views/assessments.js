@@ -1,6 +1,7 @@
 import { api, STATUS_MAP, SEVERITY_MAP } from '../api.js';
 import { store } from '../store.js';
 import { uploadFiles } from '../image_upload.js';
+import { createImageResolver, resolveImageForDisplay } from '../image_utils.js';
 import {
   isAdmin, isSafetyEnvStaff, canViewAssessment, canCreateAssessment, canSignAssessment,
   canFillCorrective, canReviewAssessment, canRejectAssessment, canResubmitFeedback
@@ -161,7 +162,7 @@ export default {
           <span>受审核部门认可意见：<b :style="{color: current.accepted==null?'var(--c-text-soft)':(current.accepted?'#34d399':'#f87171')}">{{ current.accepted==null?'待签':(current.accepted?'同意':'不同意') }}</b></span>
           <span v-if="current.acceptSignatureName">签字人：{{ current.acceptSignatureName }}</span>
           <span v-if="current.acceptSignedAt">签字时间：{{ fmtDate(current.acceptSignedAt) }}</span>
-          <el-image v-if="current.acceptSignatureUrl" :src="current.acceptSignatureUrl" style="width:120px;height:60px;object-fit:contain;border:1px solid var(--c-border);border-radius:6px;background:#fff" />
+          <el-image v-if="current.acceptSignatureUrl" :src="imgSrc(current.acceptSignatureUrl)" style="width:120px;height:60px;object-fit:contain;border:1px solid var(--c-border);border-radius:6px;background:#fff" />
           <span v-if="canSignAssessment(me,current)"><el-button size="small" type="success" :icon="EditPen" @click="openSign(current)">签字确认</el-button></span>
         </div>
 
@@ -172,7 +173,7 @@ export default {
           <el-descriptions-item label="纠正措施完成情况">{{ current.completionStatus || '—' }}</el-descriptions-item>
           <el-descriptions-item v-if="(current.feedbackAttachments||[]).length" label="反馈附件">
             <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <el-image v-for="(u,i) in current.feedbackAttachments" :key="i" :src="u" :preview-src-list="current.feedbackAttachments" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
+              <el-image v-for="(u,i) in current.feedbackAttachments" :key="i" :src="imgSrc(u)" :preview-src-list="(current.feedbackAttachments||[]).map(imgSrc)" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
             </div>
           </el-descriptions-item>
           <el-descriptions-item label="审核员意见">{{ current.auditorOpinion || '—' }}</el-descriptions-item>
@@ -181,7 +182,7 @@ export default {
           </el-descriptions-item>
           <el-descriptions-item v-if="(current.rejectionAttachments||[]).length" label="驳回附件">
             <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <el-image v-for="(u,i) in current.rejectionAttachments" :key="i" :src="u" :preview-src-list="current.rejectionAttachments" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
+              <el-image v-for="(u,i) in current.rejectionAttachments" :key="i" :src="imgSrc(u)" :preview-src-list="(current.rejectionAttachments||[]).map(imgSrc)" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
             </div>
           </el-descriptions-item>
           <el-descriptions-item v-if="current.resubmitDeadline" label="重新反馈期限">{{ fmtDate(current.resubmitDeadline) }}</el-descriptions-item>
@@ -208,7 +209,7 @@ export default {
             </div>
             <div v-if="h.content" style="color:var(--c-text-soft);font-size:12px;white-space:pre-wrap;margin-top:2px;line-height:1.5">{{ h.content }}</div>
             <div v-if="(h.attachments||[]).length" style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
-              <el-image v-for="(u,j) in h.attachments" :key="j" :src="u" :preview-src-list="h.attachments" :initial-index="j" style="width:54px;height:54px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
+              <el-image v-for="(u,j) in h.attachments" :key="j" :src="imgSrc(u)" :preview-src-list="(h.attachments||[]).map(imgSrc)" :initial-index="j" style="width:54px;height:54px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
             </div>
           </el-timeline-item>
         </el-timeline>
@@ -229,7 +230,7 @@ export default {
         <el-form-item label="签字图片">
           <input type="file" accept="image/*" @change="onSignUpload" :disabled="uploading" />
           <div v-if="uploading" style="color:var(--c-text-soft);font-size:12px;margin-top:4px">上传中...</div>
-          <el-image v-if="signForm.url" :src="signForm.url" style="width:160px;height:80px;object-fit:contain;border:1px solid var(--c-border);border-radius:6px;background:#fff" />
+          <el-image v-if="signForm.url" :src="imgSrc(signForm.url)" style="width:160px;height:80px;object-fit:contain;border:1px solid var(--c-border);border-radius:6px;background:#fff" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -250,7 +251,7 @@ export default {
           <input type="file" multiple accept="image/*" @change="onFbUpload" :disabled="uploading" />
           <div v-if="uploading" style="color:var(--c-text-soft);font-size:12px;margin-top:4px">上传中...</div>
           <div v-if="fbForm.attachments.length" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
-            <el-image v-for="(u,i) in fbForm.attachments" :key="i" :src="u" :preview-src-list="fbForm.attachments" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
+            <el-image v-for="(u,i) in fbForm.attachments" :key="i" :src="imgSrc(u)" :preview-src-list="fbForm.attachments.map(imgSrc)" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
           </div>
         </el-form-item>
         <el-form-item v-if="fbMode==='draft'" label="审核员意见"><el-input v-model="fbForm.auditorOpinion" type="textarea" :rows="2" /></el-form-item>
@@ -290,7 +291,7 @@ export default {
             <input type="file" multiple accept="image/*" @change="onRejectUpload" :disabled="uploading" />
             <div v-if="uploading" style="color:var(--c-text-soft);font-size:12px;margin-top:4px">上传中...</div>
             <div v-if="reviewForm.attachments.length" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
-              <el-image v-for="(u,i) in reviewForm.attachments" :key="i" :src="u" :preview-src-list="reviewForm.attachments" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
+              <el-image v-for="(u,i) in reviewForm.attachments" :key="i" :src="imgSrc(u)" :preview-src-list="reviewForm.attachments.map(imgSrc)" :initial-index="i" style="width:56px;height:56px;object-fit:cover;border-radius:4px;border:1px solid var(--c-border)" />
             </div>
             <div style="font-size:12px;color:var(--c-text-soft)">驳回原因为「证据不足」类时必须上传佐证附件</div>
           </el-form-item>
@@ -346,6 +347,16 @@ export default {
     const exporting = ref(false);
     const uploading = ref(false);
     const saving = ref(false);
+    // v1.0.58：图片字段存的是 cloud:// fileID，渲染前需换成临时 https（否则 el-image 显示「加载失败」）
+    const { imgSrc, ensureResolved } = createImageResolver();
+    function collectAssessmentImgs(a) {
+      if (!a) return [];
+      const urls = [];
+      if (a.acceptSignatureUrl) urls.push(a.acceptSignatureUrl);
+      ['feedbackAttachments', 'rejectionAttachments'].forEach(k => { if (Array.isArray(a[k])) urls.push(...a[k]); });
+      (Array.isArray(a.actionHistory) ? a.actionHistory : []).forEach(h => { if (h && Array.isArray(h.attachments)) urls.push(...h.attachments); });
+      return urls;
+    }
 
     const detailVisible = ref(false);
     const current = ref(null);
@@ -405,6 +416,7 @@ export default {
     async function openDetail(row) {
       const r = await api.assessments({});
       current.value = (r.list || []).find(x => (x._id || x.id) === (row._id || row.id)) || row;
+      await ensureResolved(collectAssessmentImgs(current.value));
       detailVisible.value = true;
     }
 
@@ -423,6 +435,7 @@ export default {
       try {
         const urls = await uploadFiles(files, api, { targetKb: 60, maxFiles: 1 });
         signForm.url = urls[0] || '';
+        await ensureResolved(urls);
         ElMessage.success('签字图片已上传');
       } catch (err) { ElMessage.error(err.message); }
       finally { uploading.value = false; e.target.value = ''; }
@@ -467,6 +480,7 @@ export default {
         completionStatus: row.completionStatus || '', auditorOpinion: row.auditorOpinion || '',
         attachments: Array.isArray(row.feedbackAttachments) ? row.feedbackAttachments.slice() : []
       });
+      ensureResolved(fbForm.attachments);
       fbVisible.value = true;
     }
     function openResubmit(row) {
@@ -486,6 +500,7 @@ export default {
       try {
         const urls = await uploadFiles(files, api, { targetKb: 60, maxFiles: 9 });
         fbForm.attachments = [...fbForm.attachments, ...urls].slice(0, 9);
+        await ensureResolved(urls);
         ElMessage.success('附件已上传');
       } catch (err) { ElMessage.error(err.message); }
       finally { uploading.value = false; e.target.value = ''; }
@@ -566,6 +581,7 @@ export default {
       try {
         const urls = await uploadFiles(files, api, { targetKb: 60, maxFiles: 9 });
         reviewForm.attachments = [...reviewForm.attachments, ...urls].slice(0, 9);
+        await ensureResolved(urls);
         ElMessage.success('附件已上传');
       } catch (err) { ElMessage.error(err.message); }
       finally { uploading.value = false; e.target.value = ''; }
@@ -779,11 +795,17 @@ export default {
         ${histHtml}
       </body></html>`;
     }
+    // v1.0.58：导出 PDF 前把签字图（cloud:// 或 https）解析为可内嵌的 data URL，否则 PDF 里签字裂图
+    async function withResolvedSignature(a) {
+      if (!a || !a.acceptSignatureUrl) return a;
+      const u = await resolveImageForDisplay(a.acceptSignatureUrl);
+      return Object.assign({}, a, { acceptSignatureUrl: u });
+    }
     async function exportPdfOne(a) {
       if (!window.electronAPI) { ElMessage.error('本地导出能力不可用'); return; }
       exporting.value = true;
       try {
-        const html = buildAssessmentPdf(a);
+        const html = buildAssessmentPdf(await withResolvedSignature(a));
         const defaultName = '落实单_' + (a.reportNo || 'MK') + '.pdf';
         const res = await window.electronAPI.exportPdf({ defaultName, html });
         await showExportResult(res, { defaultName, html, summary: '模块考核落实单 PDF 已生成（报告单 + 纠正措施表 + 操作记录）。' });
@@ -797,7 +819,7 @@ export default {
         const r = await api.assessments({ status: filterStatus.value, category: filterCategory.value, keyword: kw.value, page: 1, size: 0 });
         const all = (r.list || []).filter(a => canViewAssessment(me.value, a));
         if (!all.length) { ElMessage.warning('当前筛选无数据可导出'); return; }
-        const html = all.map(buildAssessmentPdf).join('<div style="page-break-before:always"></div>');
+        const html = (await Promise.all(all.map(withResolvedSignature))).map(buildAssessmentPdf).join('<div style="page-break-before:always"></div>');
         const defaultName = '模块考核落实单_' + ts() + '.pdf';
         const res = await window.electronAPI.exportPdf({ defaultName, html });
         await showExportResult(res, { defaultName, html, summary: '已导出 ' + all.length + ' 张落实单 PDF（每张含报告单 + 纠正措施表 + 操作记录）。' });
@@ -841,6 +863,7 @@ export default {
       fbVisible, fbMode, fbForm, reviewVisible, reviewForm, createVisible, editId, form,
       lastRejectionNote,
       search, reset, onPage, onSize, openDetail, openSign, onSignUpload, submitSign,
+      imgSrc,
       openCorrective, openResubmit, onFbUpload, submitFeedback,
       openReview, onRejectUpload, submitReview,
       openCreate, openEdit, save, remove, exportPdf, exportPdfOne, exportExcel,
