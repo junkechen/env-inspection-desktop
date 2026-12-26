@@ -55,30 +55,30 @@ export default {
 
     <div class="card" style="min-width:0">
       <div class="table-wrap">
-      <el-table :data="list" v-loading="loading" size="default" stripe>
-        <el-table-column label="编号" width="160">
+      <el-table :data="list" v-loading="loading" size="default" stripe class="table-col-width" style="min-width:1285px">
+        <el-table-column label="编号" width="140">
           <template #default="{row}">{{ row.id || row._id }}</template>
         </el-table-column>
-        <el-table-column label="标题" min-width="180" show-overflow-tooltip>
+        <el-table-column label="标题" width="155" show-overflow-tooltip>
           <template #default="{row}">{{ row.title || '—' }}</template>
         </el-table-column>
-        <el-table-column prop="name" label="提报人" width="100" />
-        <el-table-column prop="department" label="部门" width="120" />
-        <el-table-column prop="category" label="类别" width="100" />
-        <el-table-column label="状态" width="90">
+        <el-table-column prop="name" label="提报人" width="80" />
+        <el-table-column prop="department" label="部门" width="95" />
+        <el-table-column prop="category" label="类别" width="85" />
+        <el-table-column label="状态" width="80">
           <template #default="{row}"><span :class="statusClass(row.status)">{{ row.status || '待评审' }}</span></template>
         </el-table-column>
-        <el-table-column label="点赞" width="70">
+        <el-table-column label="点赞" width="60">
           <template #default="{row}"><span style="color:#f59e0b">{{ (row.likedBy||[]).length }}</span></template>
         </el-table-column>
-        <el-table-column label="均分" width="80">
+        <el-table-column label="均分" width="65">
           <template #default="{row}"><span>{{ avgScore(row) || '—' }}</span></template>
         </el-table-column>
-        <el-table-column prop="level" label="获奖等级" width="90" />
-        <el-table-column label="提报时间" width="150">
+        <el-table-column prop="level" label="获奖等级" width="80" />
+        <el-table-column label="提报时间" width="115">
           <template #default="{row}">{{ fmtDate(row.date || row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="320" fixed="right">
+        <el-table-column label="操作" width="330">
           <template #default="{row}">
             <el-button text type="primary" :icon="View" @click="openDetail(row)">详情</el-button>
             <el-button v-if="canLikeSuggestion(me) && !isLiked(row)" text type="warning" :icon="Pointer" @click="toggleLike(row)">点赞</el-button>
@@ -278,8 +278,7 @@ export default {
     }
     function canEdit(row) {
       if (!row) return false;
-      if (isAdmin(me.value)) return true;
-      // 提案人本人且尚未进入决议（待评审）可编辑
+      // 提案人本人且尚未进入决议（待评审）可编辑——2026-12-22 收敛到 APK 基线，admin 无内容修改权（仅可删除）
       return (row.name === (me.value.name || me.value.username)) && row.status === '待评审';
     }
     // U4：提报人本人撤回（软删除）——仅本人、仅待评审可撤回

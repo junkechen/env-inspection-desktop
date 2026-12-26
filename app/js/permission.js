@@ -198,10 +198,10 @@ export function canSignAssessment(user, a) {
   if (a.accepted != null && a.acceptSignatureUrl) return false; // 已签（对齐 isSigned）
   return (user.name || '') === a.auditedPerson;
 }
-// 填写纠正措施 / 提交反馈：被审核人 或 安环部（已闭环锁定）
+// 填写纠正措施 / 提交反馈：仅被审核人本人（已闭环锁定）——2026-12-22 收敛到 APK 基线（mgmt_permission.dart），安环部不再代填
 export function canFillCorrective(user, a) {
   if (!user || isClosedAssessment(a)) return false;
-  return isSafetyEnvStaff(user) || (user.name || '') === (a && a.auditedPerson);
+  return (user.name || '') === (a && a.auditedPerson);
 }
 // 通过闭环：安环部 或 审核员本人，且仅「待审核」态（对齐 mgmt_permission v3.7.42）
 export function canReviewAssessment(user, a) {
@@ -215,11 +215,11 @@ export function canRejectAssessment(user, a) {
   if (a.status !== '待审核' && a.status !== 'pendingReview') return false;
   return isSafetyEnvStaff(user) || (user.name || '') === a.auditor;
 }
-// 重新反馈（v3.7.42）：被审核人本人 或 安环部，且仅「已驳回」态
+// 重新反馈：仅被审核人本人，且仅「已驳回」态——2026-12-22 收敛到 APK 基线，安环部不再代重提
 export function canResubmitFeedback(user, a) {
   if (!user || !a) return false;
   if (a.status !== '已驳回' && a.status !== 'rejected') return false;
-  return isSafetyEnvStaff(user) || (user.name || '') === a.auditedPerson;
+  return (user.name || '') === a.auditedPerson;
 }
 
 // ---------- 消息可见性（dashboard 最新消息，按当前用户过滤） ----------

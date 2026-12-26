@@ -67,29 +67,29 @@ export default {
 
     <div class="card" style="min-width:0">
       <div class="table-wrap">
-      <el-table :data="list" v-loading="loading" size="default" stripe>
-        <el-table-column label="编号" width="150">
+      <el-table :data="list" v-loading="loading" size="default" stripe class="table-col-width" style="min-width:1200px">
+        <el-table-column label="编号" width="130">
           <template #default="{row}">{{ row.id || row._id }}</template>
         </el-table-column>
-        <el-table-column label="标题" min-width="170" show-overflow-tooltip>
+        <el-table-column label="标题" width="150" show-overflow-tooltip>
           <template #default="{row}">{{ row.title || row.description?.slice(0,24) || '—' }}</template>
         </el-table-column>
-        <el-table-column prop="category" label="类别" width="100" />
-        <el-table-column label="业务" width="90">
+        <el-table-column prop="category" label="类别" width="90" />
+        <el-table-column label="业务" width="80">
           <template #default="{row}">{{ row.businessType ? businessLabelOf(row.businessType) : '环保' }}</template>
         </el-table-column>
-        <el-table-column prop="department" label="部门" width="120" />
-        <el-table-column prop="assigneeName" label="责任人" width="100" />
-        <el-table-column label="等级" width="80">
+        <el-table-column prop="department" label="部门" width="100" />
+        <el-table-column prop="assigneeName" label="责任人" width="80" />
+        <el-table-column label="等级" width="70">
           <template #default="{row}"><span :class="severityClass(row.severity)">{{ SEVERITY_MAP[row.severity] || '一般' }}</span></template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" width="80">
           <template #default="{row}"><span :class="statusClass(row.status)">{{ STATUS_MAP[row.status] || row.status }}</span></template>
         </el-table-column>
-        <el-table-column label="期限" width="105">
+        <el-table-column label="期限" width="90">
           <template #default="{row}">{{ (row.dueDate||row.deadline||'').slice(0,10) || '—' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="360" fixed="right">
+        <el-table-column label="操作" width="330">
           <template #default="{row}">
             <el-button text type="primary" :icon="View" @click="openDetail(row)">详情</el-button>
             <el-button v-if="canModify(me, row)" text type="info" :icon="Edit" @click="openEdit(row)">编辑</el-button>
@@ -336,18 +336,17 @@ export default {
     });
 
     // 可编辑/撤回：发起人( reporter )或管理员，且处于待处理/整改中（对齐 APK 撤回与编辑口径）
+    // 与 APK issue_detail_screen.dart 对齐：管理员可修改任何状态的问题，
+    // 普通发起人仅可修改 pending / processing 状态的问题
     function canModify(user, issue) {
-      if (!issue) return false;
-      if (isViewer(user)) return false;
-      const ok = isAdmin(user) || isReporter(user, issue);
-      return ok && (issue.status === 'pending' || issue.status === 'processing');
+      if (!issue || isViewer(user)) return false;
+      if (isAdmin(user)) return true;
+      return isReporter(user, issue) && (issue.status === 'pending' || issue.status === 'processing');
     }
-    // 撤回（软删除）：与 canModify 同口径，发起人/管理员在流程早期可撤回
+    // 撤回（软删除）：与 APK issue_provider.dart.recallIssue 对齐，发起人或管理员；
+    // 管理员不受状态限制，普通发起人仅流程早期可撤回
     function canRecall(user, issue) {
-      if (!issue) return false;
-      if (isViewer(user)) return false;
-      const ok = isAdmin(user) || isReporter(user, issue);
-      return ok && (issue.status === 'pending' || issue.status === 'processing');
+      return canModify(user, issue);
     }
 
     const list = ref([]);

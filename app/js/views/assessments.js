@@ -106,17 +106,17 @@ export default {
 
     <div class="card" style="min-width:0">
       <div class="table-wrap">
-      <el-table :data="list" v-loading="loading" size="default" stripe>
-        <el-table-column label="编号" width="170"><template #default="{row}">{{ row.reportNo || row._id }}</template></el-table-column>
-        <el-table-column prop="auditedDept" label="受审核部门" width="120" show-overflow-tooltip />
-        <el-table-column prop="auditedPerson" label="受审核人" width="95" />
-        <el-table-column prop="auditor" label="审核员" width="95" />
-        <el-table-column prop="category" label="归纳分类" width="105" />
-        <el-table-column label="性质" width="105"><template #default="{row}">{{ row.nature || '一般不符合' }}</template></el-table-column>
-        <el-table-column label="状态" width="88"><template #default="{row}"><span :class="statusClass(row.status)">{{ row.status || '待确认' }}</span></template></el-table-column>
-        <el-table-column label="轮次" width="64" align="center"><template #default="{row}">{{ row.feedbackRound || 0 }}</template></el-table-column>
-        <el-table-column label="创建时间" width="145"><template #default="{row}">{{ fmtDate(row.createdAt) }}</template></el-table-column>
-        <el-table-column label="操作" width="330" fixed="right">
+      <el-table :data="list" v-loading="loading" size="default" stripe class="table-col-width" style="min-width:1120px">
+        <el-table-column label="编号" width="140"><template #default="{row}">{{ row.reportNo || row._id }}</template></el-table-column>
+        <el-table-column prop="auditedDept" label="受审核部门" width="100" show-overflow-tooltip />
+        <el-table-column prop="auditedPerson" label="受审核人" width="80" />
+        <el-table-column prop="auditor" label="审核员" width="80" />
+        <el-table-column prop="category" label="归纳分类" width="90" />
+        <el-table-column label="性质" width="80"><template #default="{row}">{{ row.nature || '一般不符合' }}</template></el-table-column>
+        <el-table-column label="状态" width="80"><template #default="{row}"><span :class="statusClass(row.status)">{{ row.status || '待确认' }}</span></template></el-table-column>
+        <el-table-column label="轮次" width="45" align="center"><template #default="{row}">{{ row.feedbackRound || 0 }}</template></el-table-column>
+        <el-table-column label="创建时间" width="120"><template #default="{row}">{{ fmtDate(row.createdAt) }}</template></el-table-column>
+        <el-table-column label="操作" width="300">
           <template #default="{row}">
             <el-button text type="primary" :icon="View" @click="openDetail(row)">详情</el-button>
             <el-button v-if="canSignAssessment(me,row)" text type="success" :icon="EditPen" @click="openSign(row)">签字确认</el-button>
@@ -124,7 +124,7 @@ export default {
             <el-button v-if="canResubmitFeedback(me,row)" text type="warning" :icon="RefreshRight" @click="openResubmit(row)">重新反馈</el-button>
             <el-button v-if="canReviewAssessment(me,row)" text type="danger" :icon="CircleCheck" @click="openReview(row)">审核</el-button>
             <el-button v-if="isAdmin(me)" text type="info" :icon="Edit" @click="openEdit(row)">修改</el-button>
-            <el-button v-if="isAdmin(me) || isSafetyEnvStaff(me)" text type="danger" :icon="Delete" @click="remove(row)">删除</el-button>
+            <el-button v-if="isAdmin(me)" text type="danger" :icon="Delete" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -516,7 +516,7 @@ export default {
         return;
       }
       const resubmit = fbMode.value === 'resubmit';
-      if (submit && resubmit && !canResubmitFeedback(me.value, row)) { ElMessage.error('仅被审核人本人/安环部可在已驳回状态下重新反馈'); return; }
+      if (submit && resubmit && !canResubmitFeedback(me.value, row)) { ElMessage.error('仅被审核人本人可在已驳回状态下重新反馈'); return; }
       if (submit && !resubmit && !(row.status === '已确认' || row.status === '整改中')) { ElMessage.error('仅已确认/整改中状态可提交反馈'); return; }
       saving.value = true;
       try {

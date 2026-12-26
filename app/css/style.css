@@ -210,10 +210,19 @@ body {
 /* 表格全局兜底：跨系统 / 跨 DPI 稳定列宽（Element Plus 默认 table-layout:auto
    会按内容宽度自动分配，不同 DPI/字体下计算结果差异较大，导致另一台电脑列宽错乱）。
    配合 show-overflow-tooltip 显示完整内容。 */
-.el-table { table-layout: fixed !important; width: 100%; }
-.el-table .el-table__header,
-.el-table .el-table__body { width: 100% !important; table-layout: fixed !important; }
-.el-table colgroup { display: none; } /* 避免 Element Plus 动态计算 col 宽度扰乱 fixed 布局 */
+.el-table:not(.table-col-width) { table-layout: fixed !important; width: 100%; }
+.el-table:not(.table-col-width) .el-table__header,
+.el-table:not(.table-col-width) .el-table__body { width: 100% !important; table-layout: fixed !important; }
+.el-table:not(.table-col-width) colgroup { display: none; } /* 避免 Element Plus 动态计算 col 宽度扰乱 fixed 布局 */
+
+/* 显式列宽表格（多按钮操作列等）：保留 Element Plus 的 colgroup 与实际列宽，
+   超出可视宽度时在 .table-wrap 内横向滚动，避免操作按钮被压扁折叠成「…」 */
+.el-table.table-col-width { table-layout: fixed !important; }
+.el-table.table-col-width colgroup { display: table-column-group; }
+.el-table.table-col-width .el-table__header,
+.el-table.table-col-width .el-table__body { table-layout: fixed !important; }
+.el-table.table-col-width .el-table__fixed-right,
+.el-table.table-col-width .el-table__fixed { box-shadow: -6px 0 12px rgba(0,0,0,.25) !important; }
 .el-table .cell {
   white-space: nowrap !important;
   overflow: hidden !important;
